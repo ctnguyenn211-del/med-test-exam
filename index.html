@@ -13,10 +13,18 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
     <!-- Mammoth.js để đọc file Word (.docx) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-    <!-- Firebase SDKs -->
+    <!-- Firebase SDKs (Firestore + Authentication) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { initializeFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import {
+            initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+            doc, collection, query, where, orderBy, limit,
+            getDoc, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction, writeBatch, increment, serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import {
+            getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+            signInWithPopup, signInWithRedirect, GoogleAuthProvider, signOut, sendPasswordResetEmail, updateProfile
+        } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyCpbC9aaVJdLiscTP4D8dCqqvRn1tAalxg",
@@ -30,21 +38,89 @@
 
         try {
             const app = initializeApp(firebaseConfig);
-            // Tự động chuyển sang long-polling nếu mạng/proxy chặn WebSocket (một nguyên nhân hay gặp gây "không đồng bộ")
-            const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
-            window.fb = { db, doc, getDoc, setDoc, deleteDoc, onSnapshot, runTransaction };
+            let db;
+            try {
+                // Bộ nhớ offline: mất mạng vẫn làm bài được, dữ liệu tự đẩy lên khi có mạng lại
+                db = initializeFirestore(app, {
+                    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+                    experimentalAutoDetectLongPolling: true
+                });
+            } catch (e) {
+                console.warn("Không bật được bộ nhớ offline, dùng chế độ thường:", e);
+                db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+            }
+            const auth = getAuth(app);
+            auth.languageCode = 'vi';
+            window.fb = {
+                app, db, auth,
+                doc, collection, query, where, orderBy, limit,
+                getDoc, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction, writeBatch, increment, serverTimestamp,
+                signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithRedirect,
+                GoogleAuthProvider, signOut, sendPasswordResetEmail, updateProfile
+            };
+            onAuthStateChanged(auth, (user) => {
+                window.__authUser = user;
+                window.__authKnown = true;
+                if (typeof window.onAuthChanged === 'function') window.onAuthChanged(user);
+            });
         } catch (e) {
             console.error("Không khởi tạo được Firebase:", e);
             window.fb = null;
         }
 
         window.__fbSettled = true;
-        if (typeof window.initAppSession === 'function') {
-            window.initAppSession();
-        }
+        if (typeof window.initAppSession === 'function') window.initAppSession();
     </script>
 </head>
 <body class="bg-[#FFF5F8] text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- ===================== MÀN HÌNH ĐĂNG NHẬP ===================== -->
+    <div id="auth-screen" class="fixed inset-0 z-[80] bg-[#FFF5F8] flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-7 space-y-5 border border-[#FFB6C1]/40">
+            <div class="flex items-center gap-3">
+                <div class="bg-[#D6336C] text-white p-3 rounded-2xl text-2xl shadow shrink-0"><i class="fa-solid fa-stethoscope"></i></div>
+                <div>
+                    <h1 class="font-bold text-xl text-slate-900 leading-tight">VMU TestExam Pro</h1>
+                    <p class="text-xs text-slate-500">Mỗi tài khoản là một góc học tập riêng: câu sai, lịch sử, thống kê, tiến độ.</p>
+                </div>
+            </div>
+
+            <div id="auth-loading" class="text-center text-sm text-slate-500 py-6">
+                <i class="fa-solid fa-spinner fa-spin text-[#D6336C] mr-2"></i><span id="auth-loading-text">Đang kiểm tra đăng nhập...</span>
+            </div>
+
+            <div id="auth-forms" class="hidden space-y-4">
+                <div class="grid grid-cols-2 bg-slate-100 rounded-xl p-1 text-sm font-medium">
+                    <button id="auth-tab-login" onclick="setAuthMode('login')" class="py-2 rounded-lg bg-white shadow text-[#D6336C]">Đăng nhập</button>
+                    <button id="auth-tab-register" onclick="setAuthMode('register')" class="py-2 rounded-lg text-slate-500">Đăng ký</button>
+                </div>
+                <form onsubmit="event.preventDefault(); authSubmit();" class="space-y-3 text-sm">
+                    <div id="auth-name-wrap" class="hidden">
+                        <label class="block font-medium text-slate-700 mb-1">Họ tên hiển thị</label>
+                        <input id="auth-name" type="text" autocomplete="name" placeholder="Ví dụ: Nguyễn Văn A" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#D6336C]">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Email</label>
+                        <input id="auth-email" type="email" autocomplete="email" placeholder="ban@email.com" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#D6336C]">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Mật khẩu</label>
+                        <input id="auth-pass" type="password" autocomplete="current-password" placeholder="Ít nhất 6 ký tự" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#D6336C]">
+                    </div>
+                    <button id="auth-submit" type="submit" class="w-full bg-[#D6336C] hover:bg-[#FF4081] text-white py-2.5 rounded-xl font-semibold transition">Đăng nhập</button>
+                </form>
+                <div class="flex justify-end">
+                    <button id="auth-forgot" onclick="authForgot()" class="text-xs text-slate-500 hover:text-[#D6336C] underline">Quên mật khẩu?</button>
+                </div>
+                <div class="flex items-center gap-3 text-xs text-slate-400"><div class="flex-1 h-px bg-slate-200"></div>hoặc<div class="flex-1 h-px bg-slate-200"></div></div>
+                <button onclick="authGoogle()" class="w-full bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 py-2.5 rounded-xl font-medium text-sm transition flex items-center justify-center gap-2">
+                    <i class="fa-brands fa-google text-[#DB4437]"></i> Tiếp tục với Google
+                </button>
+            </div>
+
+            <div id="auth-msg" class="hidden text-sm rounded-xl px-3 py-2"></div>
+        </div>
+    </div>
 
     <!-- Navbar -->
     <header class="bg-[#D6336C] text-white shadow-md sticky top-0 z-50">
@@ -58,9 +134,10 @@
                     <p class="text-xs text-[#FFB6C1]">Hệ thống luyện đề thi y khoa trực tuyến</p>
                 </div>
             </div>
-            <nav class="flex items-center flex-wrap gap-2 md:gap-4">
+            <nav class="flex items-center flex-wrap gap-2 md:gap-3">
                 <button onclick="switchTab('home')" id="nav-home" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-[#FF4081] transition"><i class="fa-solid fa-house mr-1"></i> Trang chủ</button>
                 <button onclick="switchTab('mistakes')" id="nav-mistakes" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#FF4081] transition relative"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Ôn câu sai <span id="badge-mistakes" class="ml-1 bg-[#FF4081] text-white text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>
+                <button onclick="switchTab('stats')" id="nav-stats" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#FF4081] transition"><i class="fa-solid fa-chart-line mr-1"></i> Thống kê</button>
 
                 <!-- Trạng thái đồng bộ -->
                 <div class="flex items-center space-x-2 bg-[#b52658]/50 px-3 py-1.5 rounded-xl border border-[#FFB6C1]/40 text-xs" title="Trạng thái đồng bộ với máy chủ">
@@ -68,12 +145,12 @@
                     <span id="sync-text">Đang kết nối...</span>
                 </div>
 
-                <!-- Nút đăng nhập Admin đơn giản -->
-                <div class="flex items-center space-x-2 bg-[#b52658]/50 px-3 py-1.5 rounded-xl border border-[#FFB6C1]/40 text-sm">
-                    <i class="fa-solid fa-user-shield text-[#FFB6C1]" id="user-role-icon"></i>
-                    <span id="nav-username" class="font-medium">Học viên</span>
-                    <button id="btn-auth-toggle" onclick="toggleAdminAuth()" class="text-[#FFB6C1] hover:text-white ml-2 text-xs underline">Đăng nhập Admin</button>
-                </div>
+                <!-- Tài khoản -->
+                <button onclick="openProfileModal()" class="flex items-center gap-2 bg-[#b52658]/50 hover:bg-[#b52658] px-2.5 py-1.5 rounded-xl border border-[#FFB6C1]/40 text-sm transition" title="Tài khoản của bạn">
+                    <span id="user-avatar" class="w-6 h-6 rounded-full bg-white text-[#D6336C] font-bold text-xs flex items-center justify-center">?</span>
+                    <span id="nav-username" class="font-medium max-w-[130px] truncate">Khách</span>
+                    <span id="admin-badge" class="hidden bg-amber-400 text-amber-950 text-[10px] font-bold px-1.5 py-0.5 rounded">ADMIN</span>
+                </button>
 
                 <div class="relative group hidden" id="admin-data-menu">
                     <button class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#FF4081] transition"><i class="fa-solid fa-database mr-1"></i> Dữ liệu</button>
@@ -100,7 +177,7 @@
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
                 <div>
                     <h2 class="text-2xl font-bold text-slate-900">Danh Sách Môn Học & Đề Thi</h2>
-                    <p class="text-sm text-slate-500">Lựa chọn bài học để bắt đầu ôn tập.</p>
+                    <p class="text-sm text-slate-500">Lựa chọn bài học để bắt đầu ôn tập. Tiến độ của bạn được lưu theo tài khoản.</p>
                 </div>
                 <div id="admin-action-buttons" class="flex flex-wrap gap-2 hidden">
                     <button onclick="openSubjectModal()" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-4 py-2 rounded-xl text-sm font-medium transition shadow-sm flex items-center">
@@ -117,12 +194,12 @@
 
         <!-- TAB 2: LÀM BÀI THI -->
         <div id="tab-exam" class="hidden space-y-6">
-            <div class="flex items-center justify-between bg-white px-6 py-4 rounded-2xl shadow-sm border border-slate-100">
-                <button onclick="switchTab('home')" class="text-slate-600 hover:text-[#D6336C] font-medium text-sm flex items-center transition">
-                    <i class="fa-solid fa-arrow-left mr-2"></i> Quay lại trang chủ
+            <div class="flex items-center justify-between bg-white px-6 py-4 rounded-2xl shadow-sm border border-slate-100 gap-3">
+                <button onclick="switchTab('home')" class="text-slate-600 hover:text-[#D6336C] font-medium text-sm flex items-center transition shrink-0">
+                    <i class="fa-solid fa-arrow-left mr-2"></i> Quay lại
                 </button>
                 <h3 id="exam-title-header" class="font-bold text-lg text-slate-900 truncate max-w-xl">Tên bài học</h3>
-                <span id="exam-badge-subject" class="bg-[#FFF5F8] text-[#D6336C] text-xs font-semibold px-3 py-1 rounded-full border border-[#FFB6C1]">Môn học</span>
+                <span id="exam-badge-subject" class="bg-[#FFF5F8] text-[#D6336C] text-xs font-semibold px-3 py-1 rounded-full border border-[#FFB6C1] shrink-0">Môn học</span>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -147,6 +224,8 @@
                             <div class="flex justify-between"><span class="text-slate-500">Đúng:</span><span id="stat-correct" class="font-bold text-emerald-600">0</span></div>
                             <div class="flex justify-between"><span class="text-slate-500">Điểm:</span><span id="stat-score" class="font-bold text-[#D6336C] text-base">0.00</span></div>
                         </div>
+                        <button id="btn-submit-exam" onclick="submitOrRestart()" class="w-full bg-slate-900 hover:bg-slate-800 text-white py-2 rounded-xl text-sm font-semibold transition"><i class="fa-solid fa-paper-plane mr-1"></i> Nộp bài</button>
+                        <p class="text-[11px] text-slate-400 leading-snug"><i class="fa-solid fa-cloud-arrow-up mr-1"></i>Bài làm dở được tự lưu vào tài khoản, có thể làm tiếp trên máy khác.</p>
                     </div>
 
                     <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
@@ -167,7 +246,7 @@
 
                 <div class="lg:col-span-3 space-y-6">
                     <div id="question-container" class="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-100 space-y-6"></div>
-                    <div class="flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                    <div class="flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
                         <button onclick="prevQuestion()" id="btn-prev" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-arrow-left mr-2"></i> Câu trước</button>
                         <button onclick="markUnsure()" class="bg-[#FFF5F8] hover:bg-[#FFB6C1]/30 text-[#D6336C] border border-[#FFB6C1] px-5 py-2.5 rounded-xl font-medium text-sm transition">Phân vân</button>
                         <button onclick="nextQuestion()" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
@@ -179,7 +258,7 @@
         <!-- TAB 3: ÔN TẬP CÂU SAI -->
         <div id="tab-mistakes" class="hidden space-y-6">
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap justify-between items-center gap-3">
-                <div><h2 class="text-2xl font-bold text-slate-900">Sổ Tay Ôn Tập Câu Sai</h2><p class="text-sm text-slate-500">Lưu trữ các câu làm sai trên thiết bị này, gộp theo môn / chương / bài.</p></div>
+                <div><h2 class="text-2xl font-bold text-slate-900">Sổ Tay Ôn Tập Câu Sai</h2><p class="text-sm text-slate-500">Lưu trong tài khoản của bạn, đồng bộ trên mọi thiết bị, gộp theo môn / chương / bài.</p></div>
                 <div class="flex flex-wrap gap-2">
                     <button onclick="startMistakeReview()" id="btn-review-mistakes" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition shadow-sm flex items-center"><i class="fa-solid fa-rotate-right mr-2"></i> Luyện lại tất cả</button>
                     <button onclick="exportMistakes()" id="btn-export-mistakes" class="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-file-excel mr-2"></i> Xuất câu sai (Excel)</button>
@@ -188,7 +267,35 @@
             </div>
             <div id="mistakes-container" class="space-y-6"></div>
         </div>
+
+        <!-- TAB 4: THỐNG KÊ CÁ NHÂN -->
+        <div id="tab-stats" class="hidden space-y-6">
+            <div id="stats-container" class="space-y-6"></div>
+        </div>
     </main>
+
+    <!-- MODAL TÀI KHOẢN -->
+    <div id="modal-profile" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 class="text-lg font-bold text-slate-900"><i class="fa-solid fa-id-card text-[#D6336C] mr-2"></i> Tài khoản của bạn</h3>
+                <button onclick="closeProfileModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div id="profile-body" class="space-y-4 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- MODAL KẾT QUẢ NỘP BÀI -->
+    <div id="modal-result" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+            <div id="result-body"></div>
+            <div class="grid grid-cols-3 gap-2 pt-2 text-sm">
+                <button onclick="closeResultModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">Xem lại</button>
+                <button onclick="restartExam()" class="px-3 py-2 rounded-xl bg-[#D6336C] hover:bg-[#FF4081] text-white font-medium">Làm lại</button>
+                <button onclick="closeResultModal(); switchTab('home')" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium">Trang chủ</button>
+            </div>
+        </div>
+    </div>
 
     <!-- MODAL THÊM MÔN HỌC -->
     <div id="modal-subject" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
@@ -301,40 +408,62 @@
     </div>
 
     <!-- Thông báo nhỏ -->
-    <div id="toast" class="fixed bottom-5 right-5 z-[70] hidden max-w-sm px-4 py-3 rounded-xl shadow-xl text-sm font-medium text-white bg-emerald-600"></div>
+    <div id="toast" class="fixed bottom-5 right-5 z-[90] hidden max-w-sm px-4 py-3 rounded-xl shadow-xl text-sm font-medium text-white bg-emerald-600"></div>
 
     <!-- Script xử lý ứng dụng -->
     <script>
         // =====================================================================
         //  CẤU HÌNH
-        //  Cấu trúc dữ liệu mới (v2) - tách nhỏ để không bao giờ vượt giới hạn 1MB/document:
-        //    app_data/vmu_v2_meta          -> danh mục: môn / chương / đề (chỉ tên, số câu, mã phiên bản)
+        //  KHO ĐỀ DÙNG CHUNG (chỉ Admin ghi):
+        //    app_data/vmu_v2_meta          -> danh mục: môn / chương / đề
         //    app_data/vmu_v2_ex_<idĐề>     -> nội dung câu hỏi của TỪNG đề
-        //  Dữ liệu cũ (app_data/vmu_exam_pro) vẫn được đọc và tự chuyển sang cấu trúc mới khi Admin đăng nhập.
-        //
-        //  ĐỊNH DẠNG CHỮ trong câu hỏi / đáp án / giải thích:
-        //    **chữ đậm**   *chữ nghiêng*   và ký tự xuống dòng (\n)
-        //  Khi nhập từ Word, định dạng đậm/nghiêng/xuống dòng được đọc tự động và lưu theo quy ước này.
+        //  DỮ LIỆU RIÊNG TỪNG NGƯỜI (chỉ chủ tài khoản đọc/ghi):
+        //    users/<uid>                   -> hồ sơ, cài đặt, tổng số câu đã làm / đúng / lượt nộp
+        //    users/<uid>/mistakes/<id>     -> sổ tay câu sai (mỗi câu 1 document)
+        //    users/<uid>/history/<auto>    -> lịch sử từng lượt nộp bài
+        //    users/<uid>/progress/<idĐề>   -> tiến độ từng đề: điểm cao nhất, số lượt, bài đang làm dở
+        //    users/<uid>/daily/<YYYY-MM-DD>-> số câu làm / đúng mỗi ngày (biểu đồ, chuỗi ngày học)
+        //  QUYỀN ADMIN: có document admins/<uid> (tạo tay trong Firebase Console).
         // =====================================================================
-        const ADMIN_PASSWORD = "212696";
         const COL = "app_data";
+        const USERS = "users";
         const LEGACY_DOC_ID = "vmu_exam_pro";
         const META_DOC_ID = "vmu_v2_meta";
         const EXAM_DOC_PREFIX = "vmu_v2_ex_";
         const META_CACHE_KEY = "vmu_meta_cache_v2";
+        const LOCAL_MISTAKES_KEY = "vmu_user_mistakes";   // sổ câu sai cũ lưu trên máy (bản trước)
         const MAX_EXAM_BYTES = 900000; // an toàn dưới 1MB/document
 
         // =====================================================================
         //  TRẠNG THÁI
         // =====================================================================
         let appData = { subjects: [] };
-        let legacyMode = false;          // true khi đang đọc dữ liệu kiểu cũ (1 document)
+        let legacyMode = false;
         let userMistakes = [];
         let isAdmin = false;
 
+        // Tài khoản
+        let currentUser = null;
+        let userProfile = null;
+        let userProgress = {};           // idĐề -> document tiến độ
+        let userUnsubs = [];
+        let authHandled = false;
+        let lastAuthUid = undefined;
+        let authMode = 'login';
+        let pendingDisplayName = '';
+
+        // Thống kê
+        let historyCache = null;
+        let dailyCache = null;
+        let statsLoading = false;
+        let statsError = '';
+
+        // Làm bài
         let currentExam = null;
         let currentExamRef = null;       // { sId, cId, eId } - chỉ có khi đang làm đề thường
+        let currentExamRev = 0;
         let examMode = 'exam';           // 'exam' | 'mistakes'
+        let examSubmitted = false;
         let currentQuestionIndex = 0;
         let userAnswers = {};
         let unsureQuestions = {};
@@ -344,13 +473,18 @@
         let collapsedChapters = {};
         let renameTarget = null;
 
+        // Lưu bài làm dở
+        let sessionStartAt = 0;
+        let sessionDirty = false;
+        let saveSessionTimer = null;
+        let activeMs = 0, activeSince = 0;   // thời gian thực sự ở màn hình làm bài
+
         let metaUnsub = null;
         let legacyUnsub = null;
         let sessionStarted = false;
-        let syncStarted = false;
         let migrating = false;
         let migrateFailed = false;
-        const examCache = {};            // idĐề -> { rev, questions }
+        const examCache = {};
 
         // =====================================================================
         //  TIỆN ÍCH
@@ -361,8 +495,6 @@
                 .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         }
 
-        // Công thức LaTeX: $...$ (cùng dòng) hoặc $$...$$. Bỏ qua trường hợp "$5 và $10" (sau $ mở là khoảng trắng / trước $ đóng là khoảng trắng / sau $ đóng là số)
-        // Hỗ trợ thêm \( ... \) và \[ ... \] (kiểu LaTeX), ví dụ: \(> 50%\)
         const MATH_RE = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)[^$\n]*?[^\s$]\$(?!\d)/g;
         const MATH_PH = /\uE010(\d+)\uE011/g;
         function protectMath(s, store) {
@@ -371,16 +503,13 @@
         function renderMath(m) {
             const display = m.startsWith('$$') || m.startsWith('\\[');
             const d = (display || m.startsWith('\\(')) ? 2 : 1;
-            // Ký tự % là dấu chú thích trong LaTeX nên phải đổi thành \% để hiển thị đúng ("50%")
             const tex = m.slice(d, m.length - d).trim().replace(/\\?%/g, '\\%');
             try {
                 if (window.katex) return window.katex.renderToString(tex, { throwOnError: false, displayMode: display });
             } catch (e) {}
-            // Chưa tải được KaTeX (mạng chặn CDN...): vẫn hiện chữ dễ đọc, bỏ dấu \( \) và \text{...}
             return esc(latexSymbols(tex.replace(/\\%/g, '%').replace(/\\text\{([^}]*)\}/g, '$1')));
         }
 
-        // Đổi các lệnh LaTeX "trần" (không nằm trong $...$) thành ký tự thật: \rightarrow -> →, \leq -> ≤ ...
         const LATEX_SYMBOLS = {
             rightarrow: '→', to: '→', longrightarrow: '→', leftarrow: '←', gets: '←',
             leftrightarrow: '↔', Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔',
@@ -393,11 +522,9 @@
             return String(s == null ? '' : s).replace(LATEX_SYM_RE, (_, name) => LATEX_SYMBOLS[name]);
         }
 
-        // Hiển thị văn bản có định dạng: **đậm**, *nghiêng*, công thức $...$. Xuống dòng do CSS "whitespace-pre-line" đảm nhiệm.
-        // Luôn escape HTML trước nên an toàn; dấu * lẻ/thiếu cặp sẽ tự đóng ở cuối chuỗi.
         function fmt(s) {
             const store = [];
-            const raw = latexSymbols(protectMath(String(s == null ? '' : s).trim(), store));   // công thức $...$ đã được bảo vệ nên không bị đổi
+            const raw = latexSymbols(protectMath(String(s == null ? '' : s).trim(), store));
             const t = esc(raw);
             let out = '', bold = false, ital = false;
             for (let k = 0; k < t.length; k++) {
@@ -419,17 +546,73 @@
         function safeId(id) {
             return String(id).replace(/[^A-Za-z0-9_\-]/g, '_');
         }
-        // Bỏ tiền tố "A. " cũ trong nội dung đáp án (để đảo đáp án vẫn hiện đúng thứ tự A-B-C-D)
         function optText(opt) {
             return String(opt == null ? '' : opt).replace(/^\s*[A-Da-d][\.\)\:]\s*/, '');
         }
         function fbReady() { return !!window.fb; }
+        function logW(e) { console.warn(e); }
+
+        // Băm chuỗi (cyrb53) -> id ổn định cho câu sai, để cùng 1 câu không bị lưu trùng
+        function hashStr(str) {
+            let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+            for (let i = 0; i < str.length; i++) {
+                const ch = str.charCodeAt(i);
+                h1 = Math.imul(h1 ^ ch, 2654435761);
+                h2 = Math.imul(h2 ^ ch, 1597334677);
+            }
+            h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+            h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+            return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+        }
+        function mistakeId(text) { return 'm_' + hashStr(stripTokens(String(text == null ? '' : text)).trim()); }
+
+        // Ngày theo giờ máy người dùng: YYYY-MM-DD
+        function dayKeyOffset(n) {
+            const d = new Date();
+            d.setDate(d.getDate() + n);
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+        function todayKey() { return dayKeyOffset(0); }
+        function fmtDuration(sec) {
+            sec = Math.max(0, Math.round(sec || 0));
+            const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+            if (h) return h + ' giờ ' + m + ' phút';
+            if (m) return m + ' phút ' + s + ' giây';
+            return s + ' giây';
+        }
+        function isTabVisible(id) {
+            const el = document.getElementById('tab-' + id);
+            return el && !el.classList.contains('hidden');
+        }
+
+        // Đường dẫn dữ liệu cá nhân
+        function uref(...parts) { const { db, doc } = window.fb; return doc(db, USERS, currentUser.uid, ...parts); }
+        function ucol(name) { const { db, collection } = window.fb; return collection(db, USERS, currentUser.uid, name); }
+
+        // Ghi nhiều thao tác theo lô (Firestore giới hạn 500 thao tác/lô)
+        async function batchCommit(ops) {
+            const { db, writeBatch } = window.fb;
+            for (let i = 0; i < ops.length; i += 400) {
+                const b = writeBatch(db);
+                ops.slice(i, i + 400).forEach(op => op(b));
+                await b.commit();
+            }
+        }
+        async function deleteCollection(name) {
+            const { getDocs, query, limit } = window.fb;
+            while (true) {
+                const snap = await getDocs(query(ucol(name), limit(400)));
+                if (snap.empty) break;
+                await batchCommit(snap.docs.map(d => b => b.delete(d.ref)));
+                if (snap.size < 400) break;
+            }
+        }
 
         let toastTimer = null;
         function toast(msg, type) {
             const el = document.getElementById('toast');
             el.textContent = msg;
-            el.className = 'fixed bottom-5 right-5 z-[70] max-w-sm px-4 py-3 rounded-xl shadow-xl text-sm font-medium text-white ' + (type === 'error' ? 'bg-rose-600' : 'bg-emerald-600');
+            el.className = 'fixed bottom-5 right-5 z-[90] max-w-sm px-4 py-3 rounded-xl shadow-xl text-sm font-medium text-white ' + (type === 'error' ? 'bg-rose-600' : 'bg-emerald-600');
             clearTimeout(toastTimer);
             toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
         }
@@ -445,10 +628,11 @@
             const code = (e && e.code) || '';
             const msg = (e && e.message) || String(e);
             if (code === 'permission-denied') {
-                return 'Firestore Rules đang chặn thao tác (permission-denied). Nếu database tạo ở chế độ "test mode" thì Rules chỉ có hiệu lực 30 ngày - vào Firebase Console → Firestore Database → Rules để sửa lại.';
+                return 'Firestore Rules đang chặn thao tác (permission-denied). Kiểm tra lại Rules trong Firebase Console → Firestore Database → Rules (dán nội dung file firestore.rules).';
             }
             if (code === 'unavailable') return 'Mất kết nối tới máy chủ Firebase (unavailable). Kiểm tra mạng rồi thử lại.';
             if (code === 'resource-exhausted') return 'Vượt hạn mức sử dụng của Firestore (quota miễn phí theo ngày). Thử lại sau.';
+            if (code === 'failed-precondition') return 'Thiếu chỉ mục (index) hoặc dữ liệu đang mở ở nhiều tab. Thử tải lại trang.';
             if (/maximum|too large|exceeds|size/i.test(msg)) return 'Dữ liệu vượt giới hạn kích thước 1MB/document của Firestore.';
             return (code ? code + ': ' : '') + msg;
         }
@@ -462,7 +646,8 @@
                 ok: ['text-emerald-300', 'Đã đồng bộ'],
                 cache: ['text-yellow-300', 'Chưa có mạng - dữ liệu tạm'],
                 error: ['text-red-300', 'Lỗi đồng bộ'],
-                offline: ['text-red-300', 'Chưa kết nối được máy chủ']
+                offline: ['text-red-300', 'Chưa kết nối được máy chủ'],
+                signedout: ['text-slate-200', 'Chưa đăng nhập']
             }[state] || ['text-slate-200', ''];
             icon.className = 'fa-solid fa-cloud ' + cfg[0];
             text.textContent = detail || cfg[1];
@@ -480,6 +665,10 @@
             setSyncStatus('error');
             showSyncBanner('Không đồng bộ được với máy chủ: ' + explainError(err) + ' (Sau khi khắc phục hãy tải lại trang.)');
         }
+        function handleUserSyncError(err) {
+            console.error('Lỗi đồng bộ dữ liệu cá nhân:', err);
+            showSyncBanner('Không đồng bộ được dữ liệu cá nhân (câu sai / tiến độ): ' + explainError(err));
+        }
 
         // =====================================================================
         //  KHỞI TẠO
@@ -487,69 +676,356 @@
         window.initAppSession = function () {
             if (!sessionStarted) {
                 sessionStarted = true;
-                isAdmin = localStorage.getItem("vmu_is_admin") === "true";
-                updateNavbarState();
-                loadMistakes();
                 loadSettings();
                 loadTimerSettings();
                 loadCachedMeta();
+                updateNavbarState();
                 renderHome();
-                if (!window.fb) setSyncStatus('offline');
             }
-            if (window.fb && !syncStarted) {
-                syncStarted = true;
-                startRealtimeSync();
+            if (!window.fb) {
+                setSyncStatus('offline');
+                if (window.__fbSettled) {
+                    showAuthLoading(false);
+                    setAuthMsg('Không khởi tạo được Firebase. Kiểm tra mạng / tắt trình chặn quảng cáo rồi tải lại trang.', true);
+                } else {
+                    showAuthLoading(true, 'Đang tải hệ thống... (mạng hơi chậm)');
+                }
+                return;
             }
+            if (window.__authKnown) handleAuthChange(window.__authUser);
         };
-        // Nếu module Firebase tải chậm/bị chặn, vẫn hiện dữ liệu tạm sau 4 giây
+        window.onAuthChanged = function (user) {
+            if (sessionStarted) handleAuthChange(user);
+        };
         setTimeout(function () { window.initAppSession(); }, 4000);
         if (window.__fbSettled) window.initAppSession();
 
-        function toggleAdminAuth() {
-            if (isAdmin) {
-                isAdmin = false;
-                localStorage.setItem("vmu_is_admin", "false");
-                alert("Đã đăng xuất quyền Admin.");
-            } else {
-                let pass = prompt("Nhập mật khẩu Admin:");
-                if (pass === ADMIN_PASSWORD) {
-                    isAdmin = true;
-                    migrateFailed = false;
-                    localStorage.setItem("vmu_is_admin", "true");
-                    alert("Đã kích hoạt quyền Admin!");
-                } else if (pass !== null) {
-                    alert("Sai mật khẩu Admin!");
-                }
-            }
+        function handleAuthChange(user) {
+            const uid = user ? user.uid : null;
+            if (authHandled && uid === lastAuthUid) return;
+            authHandled = true;
+            lastAuthUid = uid;
+            if (user) onSignedIn(user);
+            else onSignedOut();
+        }
+
+        function onSignedIn(user) {
+            currentUser = user;
+            hideAuthScreen();
             updateNavbarState();
-            renderHome();
+            startRealtimeSync();
+            startUserSync();
+            ensureUserDoc(user);
+            checkAdmin(user);
+            setTimeout(offerLocalImport, 1500);
+        }
+
+        function onSignedOut() {
+            stopUserSync();
+            stopRealtimeSync();
+            currentUser = null;
+            userProfile = null;
+            userProgress = {};
+            userMistakes = [];
+            historyCache = null;
+            dailyCache = null;
+            isAdmin = false;
+            currentExam = null;
+            activeQuestions = [];
+            switchTab('home');
+            updateNavbarState();
+            updateMistakeBadge();
+            setSyncStatus('signedout');
+            showAuthScreen();
+        }
+
+        async function checkAdmin(user) {
+            const { db, doc, getDoc } = window.fb;
+            try {
+                const snap = await getDoc(doc(db, 'admins', user.uid));
+                if (!currentUser || currentUser.uid !== user.uid) return;
+                isAdmin = snap.exists();
+            } catch (e) {
+                isAdmin = false;
+            }
+            migrateFailed = false;
+            updateNavbarState();
+            if (isTabVisible('home')) renderHome();
+            if (examViewActive) renderQuestion();
             maybeAutoMigrate();
         }
 
-        function updateNavbarState() {
-            const icon = document.getElementById('user-role-icon');
-            const nameEl = document.getElementById('nav-username');
-            const btnToggle = document.getElementById('btn-auth-toggle');
-            const adminBtns = document.getElementById('admin-action-buttons');
-            const adminDataMenu = document.getElementById('admin-data-menu');
+        async function ensureUserDoc(user) {
+            const { getDoc, setDoc, serverTimestamp } = window.fb;
+            try {
+                const ref = uref();
+                const snap = await getDoc(ref);
+                const old = snap.exists() ? snap.data() : null;
+                const data = { email: user.email || '', lastLoginAt: serverTimestamp() };
+                if (!old || !old.displayName) {
+                    data.displayName = pendingDisplayName || user.displayName || (user.email || 'Học viên').split('@')[0];
+                }
+                if (!old) {
+                    data.createdAt = serverTimestamp();
+                    data.settings = settings;
+                    data.timerMinutes = getTimerMinutes() || 30;
+                    data.totalAnswered = 0;
+                    data.totalCorrect = 0;
+                    data.totalAttempts = 0;
+                }
+                await setDoc(ref, data, { merge: true });
+            } catch (e) { console.warn('Không tạo được hồ sơ người dùng:', e); }
+        }
 
-            if (isAdmin) {
-                icon.className = "fa-solid fa-user-shield text-[#FFB6C1]";
-                nameEl.innerText = "Admin";
-                btnToggle.innerText = "Thoát Admin";
-                adminBtns.classList.remove('hidden');
-                adminDataMenu.classList.remove('hidden');
-            } else {
-                icon.className = "fa-solid fa-user text-emerald-300";
-                nameEl.innerText = "Học viên";
-                btnToggle.innerText = "Đăng nhập Admin";
-                adminBtns.classList.add('hidden');
-                adminDataMenu.classList.add('hidden');
+        function displayNameOf() {
+            if (!currentUser) return 'Khách';
+            return (userProfile && userProfile.displayName) || currentUser.displayName || (currentUser.email || 'Học viên').split('@')[0];
+        }
+
+        function updateNavbarState() {
+            const name = displayNameOf();
+            document.getElementById('nav-username').textContent = name;
+            document.getElementById('user-avatar').textContent = currentUser ? (name.trim()[0] || '?').toUpperCase() : '?';
+            document.getElementById('admin-badge').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-action-buttons').classList.toggle('hidden', !isAdmin);
+            document.getElementById('admin-data-menu').classList.toggle('hidden', !isAdmin);
+        }
+
+        // =====================================================================
+        //  ĐĂNG NHẬP / ĐĂNG KÝ
+        // =====================================================================
+        function showAuthScreen() {
+            document.getElementById('auth-screen').classList.remove('hidden');
+            showAuthLoading(false);
+        }
+        function hideAuthScreen() {
+            document.getElementById('auth-screen').classList.add('hidden');
+            setAuthMsg('');
+        }
+        function showAuthLoading(on, text) {
+            document.getElementById('auth-loading').classList.toggle('hidden', !on);
+            document.getElementById('auth-forms').classList.toggle('hidden', on);
+            if (text) document.getElementById('auth-loading-text').textContent = text;
+        }
+        function setAuthMsg(msg, isError) {
+            const el = document.getElementById('auth-msg');
+            if (!msg) { el.classList.add('hidden'); return; }
+            el.textContent = msg;
+            el.className = 'text-sm rounded-xl px-3 py-2 ' + (isError ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200');
+        }
+        function setAuthMode(mode) {
+            authMode = mode;
+            const reg = mode === 'register';
+            document.getElementById('auth-name-wrap').classList.toggle('hidden', !reg);
+            document.getElementById('auth-forgot').classList.toggle('hidden', reg);
+            document.getElementById('auth-submit').textContent = reg ? 'Tạo tài khoản' : 'Đăng nhập';
+            document.getElementById('auth-pass').autocomplete = reg ? 'new-password' : 'current-password';
+            document.getElementById('auth-tab-login').className = 'py-2 rounded-lg ' + (!reg ? 'bg-white shadow text-[#D6336C]' : 'text-slate-500');
+            document.getElementById('auth-tab-register').className = 'py-2 rounded-lg ' + (reg ? 'bg-white shadow text-[#D6336C]' : 'text-slate-500');
+            setAuthMsg('');
+        }
+        function setAuthBusy(on) {
+            const btn = document.getElementById('auth-submit');
+            btn.disabled = on;
+            btn.classList.toggle('opacity-60', on);
+        }
+        function authErrorText(e) {
+            const code = (e && e.code) || '';
+            const map = {
+                'auth/invalid-credential': 'Email hoặc mật khẩu không đúng.',
+                'auth/wrong-password': 'Email hoặc mật khẩu không đúng.',
+                'auth/user-not-found': 'Email hoặc mật khẩu không đúng.',
+                'auth/invalid-login-credentials': 'Email hoặc mật khẩu không đúng.',
+                'auth/email-already-in-use': 'Email này đã được đăng ký. Hãy chuyển sang tab Đăng nhập.',
+                'auth/weak-password': 'Mật khẩu cần ít nhất 6 ký tự.',
+                'auth/invalid-email': 'Email không hợp lệ.',
+                'auth/missing-password': 'Vui lòng nhập mật khẩu.',
+                'auth/too-many-requests': 'Thử sai quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.',
+                'auth/popup-closed-by-user': 'Bạn đã đóng cửa sổ đăng nhập Google.',
+                'auth/cancelled-popup-request': 'Đã hủy đăng nhập Google.',
+                'auth/unauthorized-domain': 'Tên miền này chưa được cho phép. Vào Firebase Console → Authentication → Settings → Authorized domains để thêm tên miền web của bạn.',
+                'auth/operation-not-allowed': 'Phương thức đăng nhập này chưa được bật. Vào Firebase Console → Authentication → Sign-in method để bật.',
+                'auth/network-request-failed': 'Lỗi mạng. Kiểm tra kết nối rồi thử lại.'
+            };
+            return map[code] || ('Lỗi: ' + (code || (e && e.message) || e));
+        }
+
+        async function authSubmit() {
+            if (!fbReady()) return setAuthMsg('Chưa kết nối được Firebase.', true);
+            const { auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, setDoc, doc, db } = window.fb;
+            const email = document.getElementById('auth-email').value.trim();
+            const pass = document.getElementById('auth-pass').value;
+            const name = document.getElementById('auth-name').value.trim();
+            if (!email || !pass) return setAuthMsg('Vui lòng nhập email và mật khẩu.', true);
+            if (authMode === 'register' && !name) return setAuthMsg('Vui lòng nhập họ tên hiển thị.', true);
+
+            setAuthBusy(true);
+            setAuthMsg('');
+            try {
+                if (authMode === 'register') {
+                    pendingDisplayName = name;
+                    const cred = await createUserWithEmailAndPassword(auth, email, pass);
+                    await updateProfile(cred.user, { displayName: name });
+                    try { await setDoc(doc(db, USERS, cred.user.uid), { displayName: name }, { merge: true }); } catch (e) {}
+                    updateNavbarState();
+                    toast('Chào mừng ' + name + '! Tài khoản đã được tạo.');
+                } else {
+                    await signInWithEmailAndPassword(auth, email, pass);
+                }
+                document.getElementById('auth-pass').value = '';
+            } catch (e) {
+                setAuthMsg(authErrorText(e), true);
+            } finally {
+                setAuthBusy(false);
+            }
+        }
+
+        async function authForgot() {
+            if (!fbReady()) return;
+            const email = document.getElementById('auth-email').value.trim();
+            if (!email) return setAuthMsg('Nhập email của bạn vào ô Email rồi bấm lại "Quên mật khẩu?".', true);
+            try {
+                await window.fb.sendPasswordResetEmail(window.fb.auth, email);
+                setAuthMsg('Đã gửi email đặt lại mật khẩu tới ' + email + ' (kiểm tra cả thư rác).', false);
+            } catch (e) {
+                setAuthMsg(authErrorText(e), true);
+            }
+        }
+
+        async function authGoogle() {
+            if (!fbReady()) return;
+            const { auth, GoogleAuthProvider, signInWithPopup, signInWithRedirect } = window.fb;
+            const provider = new GoogleAuthProvider();
+            setAuthMsg('');
+            try {
+                await signInWithPopup(auth, provider);
+            } catch (e) {
+                if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
+                    try { await signInWithRedirect(auth, provider); return; } catch (e2) { e = e2; }
+                }
+                setAuthMsg(authErrorText(e), true);
+            }
+        }
+
+        async function doSignOut() {
+            if (!fbReady()) return;
+            if (examViewActive) switchTab('home');   // tự lưu bài đang làm dở trước khi thoát
+            saveSessionNow();
+            closeProfileModal();
+            try { await window.fb.signOut(window.fb.auth); } catch (e) { alert('Đăng xuất thất bại: ' + e.message); }
+        }
+
+        // =====================================================================
+        //  HỒ SƠ TÀI KHOẢN
+        // =====================================================================
+        function localMistakesCount() {
+            try {
+                const a = JSON.parse(localStorage.getItem(LOCAL_MISTAKES_KEY) || '[]');
+                return Array.isArray(a) ? a.length : 0;
+            } catch (e) { return 0; }
+        }
+
+        function openProfileModal() {
+            if (!currentUser) { showAuthScreen(); return; }
+            const p = userProfile || {};
+            const since = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().toLocaleDateString('vi-VN') : '';
+            const localN = localMistakesCount();
+            document.getElementById('profile-body').innerHTML = `
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-full bg-[#D6336C] text-white font-bold text-xl flex items-center justify-center shrink-0">${esc((displayNameOf().trim()[0] || '?').toUpperCase())}</div>
+                    <div class="min-w-0">
+                        <div class="font-bold text-slate-900 truncate">${esc(displayNameOf())}</div>
+                        <div class="text-slate-500 text-xs truncate">${esc(currentUser.email || '')}</div>
+                        ${since ? `<div class="text-slate-400 text-xs">Tham gia từ ${esc(since)}</div>` : ''}
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">Tên hiển thị</label>
+                    <div class="flex gap-2">
+                        <input id="profile-name" type="text" value="${esc(displayNameOf())}" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#D6336C]">
+                        <button onclick="saveDisplayName()" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-4 rounded-xl font-medium">Lưu</button>
+                    </div>
+                </div>
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                    <div class="flex justify-between gap-2"><span class="text-slate-500">Vai trò:</span><span class="font-semibold ${isAdmin ? 'text-amber-600' : 'text-slate-700'}">${isAdmin ? 'Admin' : 'Học viên'}</span></div>
+                    <div class="flex justify-between items-center gap-2"><span class="text-slate-500 shrink-0">Mã tài khoản (UID):</span>
+                        <button onclick="copyUid()" class="font-mono text-xs text-slate-700 hover:text-[#D6336C] truncate" title="Bấm để sao chép">${esc(currentUser.uid)} <i class="fa-regular fa-copy ml-1"></i></button>
+                    </div>
+                    ${isAdmin ? '' : '<p class="text-[11px] text-slate-400 pt-1">Chủ web muốn cấp quyền Admin: tạo document <b>admins/&lt;UID&gt;</b> trong Firestore.</p>'}
+                </div>
+                ${localN ? `
+                <div class="bg-amber-50 border border-amber-300 rounded-xl p-3 space-y-2 text-amber-900">
+                    <p><i class="fa-solid fa-box-archive mr-1"></i> Máy này còn <b>${localN}</b> câu sai lưu cục bộ từ phiên bản cũ.</p>
+                    <button onclick="importLocalMistakes()" class="bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg font-medium text-xs">Nhập vào tài khoản</button>
+                </div>` : ''}
+                <button onclick="doSignOut()" class="w-full bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 py-2.5 rounded-xl font-medium"><i class="fa-solid fa-right-from-bracket mr-1"></i> Đăng xuất</button>
+            `;
+            document.getElementById('modal-profile').classList.remove('hidden');
+        }
+        function closeProfileModal() { document.getElementById('modal-profile').classList.add('hidden'); }
+
+        async function saveDisplayName() {
+            const name = document.getElementById('profile-name').value.trim();
+            if (!name) return alert('Tên không được để trống!');
+            try {
+                const { auth, updateProfile, setDoc } = window.fb;
+                if (auth.currentUser) await updateProfile(auth.currentUser, { displayName: name });
+                await setDoc(uref(), { displayName: name }, { merge: true });
+                updateNavbarState();
+                openProfileModal();
+                toast('Đã đổi tên hiển thị.');
+            } catch (e) {
+                alert('Lưu thất bại: ' + explainError(e));
+            }
+        }
+
+        function copyUid() {
+            if (!currentUser) return;
+            const done = () => toast('Đã sao chép UID.');
+            if (navigator.clipboard) navigator.clipboard.writeText(currentUser.uid).then(done, () => prompt('Sao chép UID:', currentUser.uid));
+            else prompt('Sao chép UID:', currentUser.uid);
+        }
+
+        function offerLocalImport() {
+            if (!currentUser) return;
+            const n = localMistakesCount();
+            if (!n) return;
+            const k = 'vmu_import_asked_' + currentUser.uid;
+            if (localStorage.getItem(k)) return;
+            localStorage.setItem(k, '1');
+            if (confirm('Máy này còn ' + n + ' câu sai lưu cục bộ từ phiên bản cũ.\nNhập vào tài khoản "' + displayNameOf() + '" để đồng bộ trên mọi thiết bị?\n\n(Có thể nhập sau trong mục Tài khoản.)')) importLocalMistakes();
+        }
+
+        async function importLocalMistakes() {
+            if (!currentUser) return;
+            let arr = [];
+            try { arr = JSON.parse(localStorage.getItem(LOCAL_MISTAKES_KEY) || '[]'); } catch (e) {}
+            if (!Array.isArray(arr) || !arr.length) return;
+            try {
+                showBusy('Đang nhập ' + arr.length + ' câu sai vào tài khoản...');
+                const ops = arr.filter(m => m && m.questionText && Array.isArray(m.options)).map(m => {
+                    const id = mistakeId(m.questionText);
+                    const data = JSON.parse(JSON.stringify({
+                        questionText: m.questionText, options: m.options, correctAnswer: Number(m.correctAnswer) || 0,
+                        explanation: m.explanation || '', srcSubject: m.srcSubject || '', srcChapter: m.srcChapter || '',
+                        srcExam: m.srcExam || '', userChoice: m.userChoice || '', dateAdded: m.dateAdded || new Date().toISOString(),
+                        lastWrongAt: m.dateAdded || new Date().toISOString(), wrongCount: 1
+                    }));
+                    return b => b.set(uref('mistakes', id), data, { merge: true });
+                });
+                await batchCommit(ops);
+                localStorage.removeItem(LOCAL_MISTAKES_KEY);
+                toast('Đã nhập ' + ops.length + ' câu sai vào tài khoản.');
+                if (!document.getElementById('modal-profile').classList.contains('hidden')) openProfileModal();
+            } catch (e) {
+                alert('Nhập câu sai thất bại: ' + explainError(e));
+            } finally {
+                hideBusy();
             }
         }
 
         // =====================================================================
-        //  CHUẨN HÓA DỮ LIỆU
+        //  CHUẨN HÓA DỮ LIỆU KHO ĐỀ
         // =====================================================================
         function normalizeMeta(raw) {
             const subjects = Array.isArray(raw && raw.subjects) ? raw.subjects : [];
@@ -572,7 +1048,6 @@
             return { version: 2, subjects: subjects };
         }
 
-        // Dữ liệu cũ: id ổn định theo vị trí để các lần nhận snapshot cho kết quả giống nhau
         function normalizeLegacy(raw) {
             const subjects = (Array.isArray(raw && raw.subjects) ? raw.subjects : []).map((s, i) => ({
                 id: 'L' + i,
@@ -607,9 +1082,10 @@
         }
 
         // =====================================================================
-        //  ĐỒNG BỘ REALTIME
+        //  ĐỒNG BỘ REALTIME: KHO ĐỀ
         // =====================================================================
         function startRealtimeSync() {
+            if (metaUnsub) return;
             const { db, doc, onSnapshot } = window.fb;
             setSyncStatus('connecting');
             try {
@@ -621,18 +1097,21 @@
                         cacheMeta();
                         hideSyncBanner();
                         setSyncStatus(snap.metadata.fromCache ? 'cache' : 'ok');
-                        renderHome();
+                        if (isTabVisible('home')) renderHome();
+                        if (isTabVisible('stats')) renderStats();
                     } else if (snap.metadata.fromCache) {
-                        // Đang offline và chưa có bản lưu tạm: KHÔNG kết luận là "không có dữ liệu"
                         setSyncStatus('cache');
                     } else {
-                        // Máy chủ xác nhận chưa có cấu trúc mới -> đọc dữ liệu kiểu cũ (nếu có)
                         startLegacyListener();
                     }
                 }, handleSyncError);
             } catch (e) {
                 handleSyncError(e);
             }
+        }
+        function stopRealtimeSync() {
+            if (metaUnsub) { metaUnsub(); metaUnsub = null; }
+            stopLegacyListener();
         }
 
         function startLegacyListener() {
@@ -663,17 +1142,90 @@
         }
 
         // =====================================================================
-        //  GHI DỮ LIỆU LÊN CLOUD
+        //  ĐỒNG BỘ REALTIME: DỮ LIỆU CÁ NHÂN
+        // =====================================================================
+        function startUserSync() {
+            stopUserSync();
+            const { onSnapshot } = window.fb;
+            const uid = currentUser.uid;
+            const mine = () => currentUser && currentUser.uid === uid;
+
+            userUnsubs.push(onSnapshot(ucol('mistakes'), snap => {
+                if (!mine()) return;
+                userMistakes = snap.docs.map(d => ({ ...d.data(), _id: d.id }))
+                    .sort((a, b) => String(a.dateAdded || '').localeCompare(String(b.dateAdded || '')));
+                updateMistakeBadge();
+                if (isTabVisible('mistakes')) renderMistakes();
+                if (isTabVisible('stats')) renderStats();
+            }, handleUserSyncError));
+
+            userUnsubs.push(onSnapshot(ucol('progress'), snap => {
+                if (!mine()) return;
+                userProgress = {};
+                snap.docs.forEach(d => { userProgress[d.id] = d.data(); });
+                if (isTabVisible('home')) renderHome();
+                if (isTabVisible('stats')) renderStats();
+            }, handleUserSyncError));
+
+            userUnsubs.push(onSnapshot(uref(), snap => {
+                if (!mine()) return;
+                userProfile = snap.exists() ? snap.data() : null;
+                applyRemoteSettings();
+                updateNavbarState();
+                if (isTabVisible('stats')) renderStats();
+            }, handleUserSyncError));
+        }
+        function stopUserSync() {
+            userUnsubs.forEach(u => { try { u(); } catch (e) {} });
+            userUnsubs = [];
+        }
+
+        // Cài đặt lưu trong tài khoản -> đăng nhập máy nào cũng giống nhau
+        function applyRemoteSettings() {
+            if (!userProfile) return;
+            const rs = userProfile.settings;
+            let changed = false;
+            if (rs && typeof rs === 'object') {
+                Object.keys(SETTING_IDS).forEach(k => {
+                    if (typeof rs[k] === 'boolean' && rs[k] !== settings[k]) { settings[k] = rs[k]; changed = true; }
+                });
+            }
+            if (changed) {
+                syncSettingsToUI();
+                try { localStorage.setItem('vmu_settings', JSON.stringify(settings)); } catch (e) {}
+                if (examViewActive) { renderQuestion(); renderPalette(); updateStats(); }
+            }
+            const m = Number(userProfile.timerMinutes);
+            if (m > 0 && m !== getTimerMinutes()) {
+                document.getElementById('timer-minutes').value = Math.min(m, 600);
+                try { localStorage.setItem('vmu_timer_minutes', String(m)); } catch (e) {}
+                if (!timerRunning && !examViewActive) { timerRemaining = Math.round(Math.min(m, 600) * 60); renderTimer(); }
+            }
+        }
+
+        // Ghi nhận 1 câu trả lời vào thống kê ngày + tổng
+        function recordAnswer(isRight) {
+            if (!currentUser || !fbReady()) return;
+            const { setDoc, increment, serverTimestamp } = window.fb;
+            const day = todayKey();
+            setDoc(uref('daily', day), { date: day, answered: increment(1), correct: increment(isRight ? 1 : 0) }, { merge: true }).catch(logW);
+            setDoc(uref(), { totalAnswered: increment(1), totalCorrect: increment(isRight ? 1 : 0), lastActiveAt: serverTimestamp() }, { merge: true }).catch(logW);
+            if (dailyCache) {
+                const d = dailyCache[day] || (dailyCache[day] = { date: day, answered: 0, correct: 0 });
+                d.answered++; if (isRight) d.correct++;
+            }
+        }
+
+        // =====================================================================
+        //  GHI DỮ LIỆU KHO ĐỀ (ADMIN)
         // =====================================================================
         function requireWrite() {
-            if (!isAdmin) { alert('Bạn không có quyền Admin!'); return false; }
+            if (!isAdmin) { alert('Tài khoản của bạn không có quyền Admin!'); return false; }
             if (!fbReady()) { alert('Chưa kết nối được máy chủ Firebase. Kiểm tra mạng rồi tải lại trang.'); return false; }
             if (legacyMode) { alert('Dữ liệu đang ở cấu trúc cũ. Hãy bấm "Nâng cấp ngay" ở trang chủ trước khi chỉnh sửa.'); return false; }
             return true;
         }
 
-        // Sửa danh mục bằng TRANSACTION: luôn đọc bản mới nhất trên máy chủ rồi mới ghi,
-        // nên nhiều máy Admin sửa cùng lúc cũng không ghi đè mất dữ liệu của nhau.
         async function mutateMeta(fn) {
             const { db, doc, runTransaction } = window.fb;
             const metaRef = doc(db, COL, META_DOC_ID);
@@ -702,7 +1254,7 @@
         }
 
         async function getExamQuestions(ex) {
-            if (Array.isArray(ex.questions)) return ex.questions;      // dữ liệu kiểu cũ (nằm sẵn trong bộ nhớ)
+            if (Array.isArray(ex.questions)) return ex.questions;
             const cached = examCache[ex.id];
             if (cached && cached.rev === (ex.rev || 0)) return cached.questions;
             if (!fbReady()) throw new Error('Chưa kết nối được máy chủ để tải đề.');
@@ -714,7 +1266,6 @@
             return questions;
         }
 
-        // ----- Nâng cấp dữ liệu cũ (1 document) sang cấu trúc mới -----
         function maybeAutoMigrate() {
             if (isAdmin && legacyMode && !migrating && !migrateFailed && fbReady()) migrateLegacy();
         }
@@ -772,45 +1323,33 @@
         }
 
         // =====================================================================
-        //  SỔ TAY CÂU SAI (lưu trên từng thiết bị)
-        // =====================================================================
-        function loadMistakes() {
-            let local = localStorage.getItem("vmu_user_mistakes");
-            if (local) {
-                try { userMistakes = JSON.parse(local); } catch (e) {}
-            }
-            updateMistakeBadge();
-        }
-
-        function saveMistakes() {
-            localStorage.setItem("vmu_user_mistakes", JSON.stringify(userMistakes));
-            updateMistakeBadge();
-        }
-
-        // =====================================================================
         //  ĐIỀU HƯỚNG
         // =====================================================================
+        let examViewActive = false;
+
         function switchTab(tabId) {
-            if (tabId !== 'exam') { timerPause(); examViewActive = false; updateMistakeBadge(); }
-            else { examViewActive = true; }
-            document.getElementById('tab-home').classList.add('hidden');
-            document.getElementById('tab-exam').classList.add('hidden');
-            document.getElementById('tab-mistakes').classList.add('hidden');
-
-            document.getElementById('nav-home').classList.remove('bg-[#FF4081]');
-            document.getElementById('nav-mistakes').classList.remove('bg-[#FF4081]');
-
-            if (tabId === 'home') {
-                document.getElementById('tab-home').classList.remove('hidden');
-                document.getElementById('nav-home').classList.add('bg-[#FF4081]');
-                renderHome();
-            } else if (tabId === 'exam') {
-                document.getElementById('tab-exam').classList.remove('hidden');
-            } else if (tabId === 'mistakes') {
-                document.getElementById('tab-mistakes').classList.remove('hidden');
-                document.getElementById('nav-mistakes').classList.add('bg-[#FF4081]');
-                renderMistakes();
+            const wasExam = examViewActive;
+            if (tabId !== 'exam') {
+                timerPause();
+                activeStop();
+                if (wasExam && examMode === 'exam' && !examSubmitted && Object.keys(userAnswers).length) {
+                    sessionDirty = true;
+                    saveSessionNow();
+                }
+                examViewActive = false;
+                updateMistakeBadge();
+            } else {
+                examViewActive = true;
+                activeStart();
             }
+            ['home', 'exam', 'mistakes', 'stats'].forEach(t => document.getElementById('tab-' + t).classList.add('hidden'));
+            ['home', 'mistakes', 'stats'].forEach(t => document.getElementById('nav-' + t).classList.remove('bg-[#FF4081]'));
+            document.getElementById('tab-' + tabId).classList.remove('hidden');
+            if (tabId !== 'exam') document.getElementById('nav-' + tabId).classList.add('bg-[#FF4081]');
+
+            if (tabId === 'home') renderHome();
+            else if (tabId === 'mistakes') renderMistakes();
+            else if (tabId === 'stats') { renderStats(); loadStats(); }
         }
 
         function extractNumber(name) {
@@ -833,6 +1372,23 @@
                     </div>`;
             }
 
+            // Bài đang làm dở (đồng bộ từ tài khoản)
+            const unfinished = Object.values(userProgress).filter(p => p && p.session && p.session.answers && Object.keys(p.session.answers).length && findExam(p.sId, p.cId, p.examId));
+            if (unfinished.length) {
+                unfinished.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                html += `<div class="bg-white rounded-2xl shadow-sm border border-amber-200 p-4 space-y-2">
+                    <h3 class="font-bold text-slate-800 text-sm"><i class="fa-solid fa-hourglass-half text-amber-500 mr-2"></i>Đang làm dở</h3>
+                    <div class="flex flex-wrap gap-2">` +
+                    unfinished.slice(0, 6).map(p => {
+                        const n = Object.keys(p.session.answers).length;
+                        const tot = (p.session.order || []).length || p.session.qCount || 0;
+                        return `<button onclick="startExam('${p.sId}', '${p.cId}', '${p.examId}')" class="text-left bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl px-3 py-2 text-xs transition">
+                            <div class="font-semibold text-slate-800 max-w-[220px] truncate">${esc(p.title || 'Bài học')}</div>
+                            <div class="text-amber-700">${n}/${tot} câu · Làm tiếp <i class="fa-solid fa-arrow-right ml-1"></i></div>
+                        </button>`;
+                    }).join('') + `</div></div>`;
+            }
+
             const subjects = appData.subjects || [];
             if (subjects.length === 0) {
                 html += `<div class="bg-white p-8 rounded-2xl text-center text-slate-400">Chưa có môn học nào. ${isAdmin ? 'Hãy bấm "Thêm Môn Học" hoặc "Tạo Đề / Tải Folder Word" để tải tài liệu lên.' : 'Vui lòng chờ Admin tải đề học lên.'}</div>`;
@@ -845,14 +1401,21 @@
                 const chapters = [...(subj.chapters || [])].sort((a, b) => extractNumber(a.chapterName) - extractNumber(b.chapterName));
                 const isSubjCollapsed = collapsedSubjects[sId] !== undefined ? collapsedSubjects[sId] : true;
 
+                let sTotal = 0, sDone = 0;
+                chapters.forEach(c => c.exams.forEach(e => { sTotal++; const p = userProgress[e.id]; if (p && p.attempts > 0) sDone++; }));
+                const sPct = sTotal ? Math.round(sDone * 100 / sTotal) : 0;
+
                 html += `
                     <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-                        <div class="bg-[#FFF5F8] px-5 py-3 flex justify-between items-center border-b border-[#FFB6C1]/30">
-                            <div class="flex items-center space-x-3 cursor-pointer select-none" onclick="toggleSubjectCollapse('${sId}')">
+                        <div class="bg-[#FFF5F8] px-5 py-3 flex justify-between items-center gap-3 border-b border-[#FFB6C1]/30">
+                            <div class="flex items-center space-x-3 cursor-pointer select-none min-w-0" onclick="toggleSubjectCollapse('${sId}')">
                                 <i class="fa-solid fa-chevron-${isSubjCollapsed ? 'right' : 'down'} text-slate-400 text-xs"></i>
-                                <h3 class="font-bold text-slate-900 text-base md:text-lg flex items-center"><i class="fa-solid fa-book-medical text-[#D6336C] mr-2"></i> ${esc(subj.name)}</h3>
+                                <h3 class="font-bold text-slate-900 text-base md:text-lg flex items-center truncate"><i class="fa-solid fa-book-medical text-[#D6336C] mr-2"></i> ${esc(subj.name)}</h3>
                             </div>
-                            <div class="flex items-center space-x-2">
+                            <div class="flex items-center gap-3 shrink-0">
+                                ${sTotal ? `<div class="hidden sm:flex items-center gap-2 text-xs text-slate-500" title="Số bài bạn đã nộp ít nhất 1 lần">
+                                    <div class="w-24 h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-emerald-500" style="width:${sPct}%"></div></div>${sDone}/${sTotal} bài
+                                </div>` : ''}
                                 ${isAdmin ? `<button onclick="deleteSubject('${sId}')" class="text-slate-400 hover:text-[#D6336C] p-1 text-sm transition" title="Xóa môn"><i class="fa-solid fa-trash"></i></button>` : ''}
                             </div>
                         </div>
@@ -867,6 +1430,7 @@
                         const exams = [...(chap.exams || [])].sort((a, b) => extractNumber(a.title) - extractNumber(b.title));
                         const chapKey = sId + '__' + cId;
                         const isChapCollapsed = collapsedChapters[chapKey] !== undefined ? collapsedChapters[chapKey] : true;
+                        const cDone = exams.filter(e => userProgress[e.id] && userProgress[e.id].attempts > 0).length;
 
                         html += `
                             <div class="bg-[#FFF5F8]/60 px-3 py-1.5 rounded-lg border border-[#FFB6C1]/30">
@@ -874,6 +1438,7 @@
                                     <div class="flex items-center space-x-2 cursor-pointer select-none" onclick="toggleChapterCollapse('${sId}', '${cId}')">
                                         <i class="fa-solid fa-chevron-${isChapCollapsed ? 'right' : 'down'} text-slate-400 text-[10px]"></i>
                                         <h4 class="font-semibold text-slate-700 text-xs md:text-sm flex items-center"><i class="fa-solid fa-bookmark text-[#FF4081] mr-1.5 text-[11px]"></i> ${esc(chap.chapterName)}</h4>
+                                        ${exams.length ? `<span class="text-[10px] text-slate-400">${cDone}/${exams.length}</span>` : ''}
                                     </div>
                                     <div class="flex items-center space-x-1">
                                         ${isAdmin ? `
@@ -890,14 +1455,24 @@
                         } else {
                             exams.forEach(ex => {
                                 const eId = ex.id;
+                                const p = userProgress[eId];
+                                const inProg = p && p.session && p.session.answers && Object.keys(p.session.answers).length;
+                                let tags = '';
+                                if (inProg) tags += `<span class="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 rounded px-1">Dở ${Object.keys(p.session.answers).length}/${(p.session.order || []).length || ex.qCount}</span>`;
+                                if (p && p.attempts > 0) {
+                                    const best = Number(p.bestScore) || 0;
+                                    const cls = best >= 8 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : best >= 5 ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-rose-50 text-rose-700 border-rose-200';
+                                    tags += `<span class="text-[10px] border rounded px-1 ${cls}" title="Điểm cao nhất · số lượt nộp">★ ${best.toFixed(1)} · ${p.attempts} lượt</span>`;
+                                }
                                 html += `
-                                    <div class="bg-white p-2.5 rounded-xl border border-slate-200 hover:border-[#FFB6C1] transition shadow-xs flex flex-col justify-between space-y-1.5 min-h-[90px]">
+                                    <div class="bg-white p-2.5 rounded-xl border ${p && p.attempts > 0 ? 'border-emerald-200' : 'border-slate-200'} hover:border-[#FFB6C1] transition shadow-xs flex flex-col justify-between space-y-1.5 min-h-[90px]">
                                         <div>
                                             <h5 class="font-bold text-slate-800 text-xs line-clamp-2" title="${esc(ex.title)}">${esc(ex.title)}</h5>
                                             <span class="text-[10px] text-slate-400 mt-0.5 block"><i class="fa-solid fa-circle-question mr-1"></i> ${ex.qCount || 0} câu</span>
+                                            ${tags ? `<div class="flex flex-wrap gap-1 mt-1">${tags}</div>` : ''}
                                         </div>
                                         <div class="flex justify-between items-center pt-1 border-t border-slate-100">
-                                            <button onclick="startExam('${sId}', '${cId}', '${eId}')" class="bg-[#FFF5F8] hover:bg-[#D6336C] hover:text-white text-[#D6336C] px-2 py-0.5 rounded-lg text-[10px] font-semibold transition">Vào thi</button>
+                                            <button onclick="startExam('${sId}', '${cId}', '${eId}')" class="bg-[#FFF5F8] hover:bg-[#D6336C] hover:text-white text-[#D6336C] px-2 py-0.5 rounded-lg text-[10px] font-semibold transition">${inProg ? 'Làm tiếp' : 'Vào thi'}</button>
                                             ${isAdmin ? `
                                             <div class="flex items-center space-x-1">
                                                 <button onclick="openRenameModal('exam', '${sId}', '${cId}', '${eId}')" class="text-slate-400 hover:text-blue-600 p-0.5 text-[10px]" title="Sửa tên bài"><i class="fa-solid fa-pen"></i></button>
@@ -930,7 +1505,7 @@
         }
 
         // =====================================================================
-        //  ĐỔI TÊN / XÓA
+        //  ĐỔI TÊN / XÓA (Admin)
         // =====================================================================
         function openRenameModal(type, sId, cId, eId) {
             const s = appData.subjects.find(x => x.id === sId);
@@ -1047,7 +1622,7 @@
         }
 
         function findExam(sId, cId, eId) {
-            const s = appData.subjects.find(x => x.id === sId);
+            const s = (appData.subjects || []).find(x => x.id === sId);
             if (!s) return null;
             const c = s.chapters.find(x => x.id === cId);
             if (!c) return null;
@@ -1143,13 +1718,12 @@
             const newChapInput = (document.getElementById('modal-input-new-chapter').value || '').trim();
 
             const plan = [];
-            const planChapterIds = {};   // tên chương (chữ thường) -> id chương mới tạo trong lần nhập này
-            const planExamKeys = {};     // idChương|tênĐề -> phần tử trong plan
+            const planChapterIds = {};
+            const planExamKeys = {};
             const skipped = [];
             const now = Date.now();
 
             try {
-                // 1) Đọc và bóc tách toàn bộ file trước
                 for (let i = 0; i < items.length; i++) {
                     const file = items[i].file;
                     const isFolder = items[i].isFolder;
@@ -1161,7 +1735,6 @@
                     let questions;
                     try {
                         const arrayBuffer = await file.arrayBuffer();
-                        // Đọc Word dưới dạng HTML để giữ lại in đậm / in nghiêng / xuống dòng
                         const result = await mammoth.convertToHtml({ arrayBuffer: arrayBuffer });
                         questions = parseBulkQuestions(htmlToMarkedText(result.value));
                     } catch (err) {
@@ -1180,7 +1753,6 @@
                         continue;
                     }
 
-                    // Xác định chương đích
                     let chapterName;
                     let chapterId = null;
                     if (isFolder) {
@@ -1200,7 +1772,6 @@
                         else chapterId = planChapterIds[key] || (planChapterIds[key] = newId('c'));
                     }
 
-                    // Xác định đề (ghi đè nếu trùng tên trong cùng chương)
                     const examTitle = fileName.replace(/\.[^/.]+$/, "");
                     const chapObj = subj.chapters.find(c => c.id === chapterId);
                     const existingExam = chapObj ? chapObj.exams.find(e => e.title === examTitle) : null;
@@ -1230,13 +1801,11 @@
                     return alert(msg);
                 }
 
-                // 2) Ghi nội dung từng đề (mỗi đề 1 document riêng)
                 for (let i = 0; i < plan.length; i++) {
                     showBusy('Đang tải lên máy chủ ' + (i + 1) + '/' + plan.length + ': ' + plan[i].title);
                     await writeExamDoc(plan[i].examId, plan[i].questions, now);
                 }
 
-                // 3) Cập nhật danh mục (transaction)
                 showBusy('Đang cập nhật danh mục...');
                 await mutateMeta(d => {
                     const s = d.subjects.find(x => x.id === sId);
@@ -1276,8 +1845,6 @@
 
         // =====================================================================
         //  WORD (HTML) -> VĂN BẢN CÓ ĐÁNH DẤU ĐỊNH DẠNG
-        //  Dùng 4 ký tự riêng (private-use) làm dấu mở/đóng đậm & nghiêng khi đang bóc tách,
-        //  để không lẫn với dấu * đánh dấu đáp án đúng. Cuối cùng đổi thành **đậm** và *nghiêng*.
         // =====================================================================
         const BO = '\uE001', BC = '\uE002', IO = '\uE003', IC = '\uE004';
         const TOK_CLASS = '[\\uE001-\\uE004]';
@@ -1305,9 +1872,7 @@
             return out.replace(/\u00a0/g, ' ').replace(/\n{2,}/g, '\n');
         }
 
-        // Chuyển dấu định dạng tạm thành **đậm** / *nghiêng*, tự cân bằng cặp mở-đóng bị lệch
         function tokensToMd(s) {
-            // bỏ cặp rỗng, dời khoảng trắng ra ngoài dấu để **đậm** không bị lệch
             s = s.replace(/\uE001(\s*)\uE002/g, '$1').replace(/\uE003(\s*)\uE004/g, '$1')
                  .replace(/([\uE001\uE003])(\s+)/g, '$2$1').replace(/(\s+)([\uE002\uE004])/g, '$2$1');
             let out = '', b = false, i = false;
@@ -1324,7 +1889,6 @@
         }
         function stripTokens(s) { return String(s).replace(new RegExp(TOK_CLASS, 'g'), ''); }
 
-        // Hoàn thiện văn bản sau khi tách: *x* / **x** do người soạn tự gõ -> nghiêng/đậm, dấu * còn sót bị bỏ
         function finishText(s) {
             const store = [];
             s = protectMath(s, store);
@@ -1334,8 +1898,6 @@
             return tokensToMd(s).trim().replace(MATH_PH, (_, n) => store[n]);
         }
 
-        // Nếu dấu định dạng đứng trước nhãn ("Câu 1.", "A.", "Giải thích:"...) thì dời ra sau nhãn
-        // để các bước nhận diện cấu trúc phía dưới không bị vướng.
         const LABEL_SRC = '[\\(\\[]?[A-Da-d][\\.\\)\\:\\]\\-]'
             + '|(?:Câu|Question)[ \\t]*\\d+[ \\t]*[\\.\\:\\)]'
             + '|Q[ \\t]*\\d*[ \\t]*[\\.\\:\\)]'
@@ -1352,17 +1914,14 @@
         }
 
         // BỘ BÓC TÁCH CÂU HỎI THÔNG MINH
-        // Quy ước: mỗi câu bắt đầu bằng "Câu N." ; các đáp án A. B. C. D. (đáp án đúng có dấu * ở đầu);
-        // phần "Giải thích." (nếu có) nằm cuối câu.
         function parseBulkQuestions(text) {
             if (!text) return [];
 
             let rawText = text.normalize('NFC').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\u00a0/g, ' ');
             rawText = rawText.split('\n').map(moveLeadTokens).join('\n');
 
-            // 1) Tách thành từng khối câu hỏi. Chỉ nhận dòng tiêu đề đứng ĐẦU DÒNG (tránh cắt nhầm giữa câu).
             const headerRe = /^[ \t]*(?:(?:Câu|Question)[ \t]*\d+[ \t]*[\.\:\)]|Q[ \t]*\d*[ \t]*[\.\:\)])/gim;
-            const numRe = /^[ \t]*\d+[ \t]*[\.\)][ \t]+\S/gm;   // dự phòng: "1. Nội dung..."
+            const numRe = /^[ \t]*\d+[ \t]*[\.\)][ \t]+\S/gm;
             let starts = [...rawText.matchAll(headerRe)].map(m => m.index);
             if (starts.length === 0) starts = [...rawText.matchAll(numRe)].map(m => m.index);
             if (starts.length === 0) return [];
@@ -1374,7 +1933,6 @@
                 block = block.trim();
                 if (!block) return;
 
-                // 2) Tách phần giải thích (phải là từ khóa "Giải thích."/"Explanation:" thật sự, không phải chữ "e" bất kỳ)
                 let explanation = "";
                 const expCands = [
                     block.match(/(?:^|[\s\uE001-\uE004])(?:Giải[\s\uE001-\uE004]*thích|Lời[\s\uE001-\uE004]*giải|Explanation)[ \t\uE001-\uE004]*[\.\:\-–][ \t]*/i),
@@ -1385,12 +1943,10 @@
                     explanation = block.substring(em.index + em[0].length).trim();
                     block = block.substring(0, em.index).trim();
                 }
-                // bỏ dòng gạch phân cách "---" còn sót
                 explanation = explanation.replace(/(?:\n\s*)?-{3,}\s*$/, '');
                 explanation = finishText(explanation);
                 block = block.replace(/(?:\n\s*)?-{3,}\s*$/, '').trim();
 
-                // 3) Đáp án khai báo riêng (nếu có): "Đáp án: B" - phải nằm ở đầu dòng
                 let explicitKeyIdx = -1;
                 const keyMatch = block.match(/(?:^|\n)[ \t]*(?:Đáp\s*án(?:\s*đúng)?|Answer|Key|Ans|ĐA)[ \t]*[.:-]?[ \t]*[\uE001-\uE004]*[ \t]*([A-D])(?![\p{L}\d])/iu);
                 if (keyMatch) {
@@ -1398,7 +1954,6 @@
                     block = block.substring(0, keyMatch.index).trim();
                 }
 
-                // 4) Tìm vị trí 4 đáp án A, B, C, D theo đúng thứ tự
                 const findMarkers = (re) => {
                     const all = [...block.matchAll(re)];
                     const picked = [];
@@ -1411,13 +1966,10 @@
                     }
                     return picked;
                 };
-                // Ưu tiên: mỗi đáp án nằm đầu dòng (cho phép dấu * đứng trước hoặc sau chữ cái)
                 let markers = findMarkers(/(^|\n)[ \t]*(?:\*[ \t]*)?[\(\[]?([A-Da-d])[\.\)\:\]\-]/g);
-                // Dự phòng: các đáp án nằm cùng một dòng "A. xxx B. yyy C. zzz D. www" (chỉ nhận chữ HOA + dấu . hoặc ))
                 if (!markers) markers = findMarkers(/(^|\s)(?:\*[ \t]*)?[\(\[]?([A-D])[\.\)][ \t]/g);
                 if (!markers) return;
 
-                // vị trí bắt đầu thật của từng đáp án (bao gồm cả dấu * đứng trước chữ cái)
                 const pos = markers.map(m => {
                     const full = m[0];
                     const lead = full.length - full.replace(/^[\s]+/, '').length;
@@ -1434,15 +1986,13 @@
 
                 rawOpts.forEach((optStr, idx) => {
                     const t = optStr.trim();
-                    const tp = stripTokens(t);   // bản không có dấu định dạng, dùng để nhận diện dấu * đáp án đúng
-                    // Đáp án đúng: dấu * trước chữ cái ("*C. ..."), ngay sau chữ cái ("C. *...") hoặc ở cuối dòng
+                    const tp = stripTokens(t);
                     const isCorrect = /^\*/.test(tp) || /^[\(\[]?[A-Da-d][\.\)\:\]\-][ \t]*\*/.test(tp) || /\*\s*$/.test(tp);
                     if (isCorrect && detectedCorrectIdx === -1) detectedCorrectIdx = idx;
 
                     let cleaned = t
                         .replace(/^\*+\s*/, '')
                         .replace(/^[\(\[]?[A-Da-d][\.\)\:\]\-][ \t]*/, '')
-                        // bỏ dấu * đáp án đúng đứng ngay sau nhãn (giữ nguyên các dấu đậm/nghiêng)
                         .replace(/^((?:[\uE001-\uE004]|[ \t])*)\*+[ \t]*/, '$1');
                     cleaned = finishText(cleaned);
                     cleanOptions.push(String.fromCharCode(65 + idx) + ". " + cleaned);
@@ -1467,10 +2017,6 @@
 
         // =====================================================================
         //  ĐẢO CÂU HỎI / ĐẢO ĐÁP ÁN
-        //  - Mỗi câu trong activeQuestions có:
-        //      _src  : vị trí của câu trong đề gốc (currentExam.questions)
-        //      _perm : (chỉ khi đã đảo đáp án) vị trí đáp án hiện tại -> vị trí đáp án gốc
-        //  - Bật/tắt đảo giữa chừng: các câu ĐÃ LÀM giữ nguyên, chỉ xếp lại các câu CHƯA LÀM.
         // =====================================================================
         function shuffleArray(arr) {
             for (let i = arr.length - 1; i > 0; i--) {
@@ -1480,12 +2026,7 @@
             return arr;
         }
 
-        // Đáp án "tham chiếu" các đáp án khác -> không được đảo câu đó, vì đảo sẽ làm sai nghĩa.
-        //   Dạng 1: cả nội dung đáp án chỉ là các chữ cái: "A và B", "Cả A, B và C", "A, B đều đúng"
-        //   Dạng 2: cụm từ: "Tất cả các đáp án trên", "Các ý trên đều đúng", "Không có đáp án nào đúng"...
-        // (Bản cũ dùng \b + cờ i nên "thuốc và bệnh", "cả cơ"... bị nhận nhầm và câu đó không bao giờ được đảo.)
         const REF_LETTERS_RE = /^(?:cả\s+)?[A-D](?:\s*(?:,\s*và|,|và|&|hoặc)\s*[A-D])+(?:\s+đều)?(?:\s+(?:đúng|sai))?\s*[.;]?$/iu;
-        // (?:^|[^\p{L}\p{N}]) = ranh giới từ cho tiếng Việt (không dùng \b), tránh nhận nhầm "quý trên", "cầu trên"...
         const REF_WORDS_RE = /(?:^|[^\p{L}\p{N}])(?:tất\s*cả\s*(?:các\s*)?(?:đáp\s*án|ý|câu|phương\s*án)|cả\s+(?:hai|ba|bốn|\d)\s+(?:đáp\s*án|ý|câu|phương\s*án)|(?:các\s*)?(?:đáp\s*án|ý|câu)\s+(?:trên|còn\s*lại)|không\s*có\s*(?:đáp\s*án|ý|câu)\s*nào)/iu;
 
         function isPositionalOption(text) {
@@ -1506,7 +2047,6 @@
             return q;
         }
 
-        // Tạo bản làm bài của 1 câu từ đề gốc (áp dụng đảo đáp án nếu đang bật)
         function makeActive(srcQ, srcIdx) {
             const q = JSON.parse(JSON.stringify(srcQ));
             delete q._perm;
@@ -1516,16 +2056,14 @@
         }
 
         function buildActiveQuestions(source) {
-            readSettingsFromUI();   // luôn lấy đúng trạng thái công tắc đang hiện trên màn hình
+            readSettingsFromUI();
             const list = source.map((q, i) => makeActive(q, i));
             if (settings.shuffleQ) shuffleArray(list);
             return list;
         }
 
-        // Áp dụng cài đặt đảo ngay khi đang làm bài mà KHÔNG mất tiến độ:
-        // câu đã làm giữ nguyên vị trí + thứ tự đáp án; câu chưa làm được xếp lại theo cài đặt mới.
         function reshuffleNow() {
-            if (!currentExam || document.getElementById('tab-exam').classList.contains('hidden')) return;
+            if (!currentExam || examSubmitted || document.getElementById('tab-exam').classList.contains('hidden')) return;
             const src = currentExam.questions;
             const oldList = activeQuestions;
 
@@ -1552,45 +2090,183 @@
             renderQuestion();
             renderPalette();
             updateStats();
+            markDirty();
             toast('Đã áp dụng cho các câu chưa làm (câu đã làm giữ nguyên).');
         }
 
         // =====================================================================
+        //  BÀI LÀM DỞ: LƯU / KHÔI PHỤC (users/<uid>/progress/<idĐề>.session)
+        // =====================================================================
+        function activeStart() { if (!activeSince) activeSince = Date.now(); }
+        function activeStop() { if (activeSince) { activeMs += Date.now() - activeSince; activeSince = 0; } }
+        function activeTotal() { return activeMs + (activeSince ? Date.now() - activeSince : 0); }
+
+        function sessionSnapshot() {
+            return {
+                order: activeQuestions.map(q => Array.isArray(q._perm) ? { s: q._src, p: q._perm } : { s: q._src }),
+                answers: { ...userAnswers },
+                unsure: { ...unsureQuestions },
+                idx: currentQuestionIndex,
+                timerRemaining: timerRunning ? Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000)) : timerRemaining,
+                activeMs: activeTotal(),
+                startedAt: sessionStartAt || Date.now(),
+                examRev: currentExamRev,
+                qCount: currentExam ? currentExam.questions.length : 0,
+                updatedAt: Date.now()
+            };
+        }
+
+        function markDirty() {
+            if (examMode !== 'exam' || examSubmitted) return;
+            sessionDirty = true;
+            clearTimeout(saveSessionTimer);
+            saveSessionTimer = setTimeout(saveSessionNow, 1500);
+        }
+
+        function saveSessionNow() {
+            clearTimeout(saveSessionTimer);
+            saveSessionTimer = null;
+            if (!currentUser || !fbReady() || examMode !== 'exam' || !currentExamRef || !currentExam || examSubmitted || !sessionDirty) return;
+            if (!Object.keys(userAnswers).length) return;
+            sessionDirty = false;
+            const { sId, cId, eId } = currentExamRef;
+            const loc = findExam(sId, cId, eId);
+            const data = JSON.parse(JSON.stringify({
+                examId: eId, sId: sId, cId: cId,
+                title: loc ? loc.e.title : currentExam.title,
+                subject: loc ? loc.s.name : '',
+                chapter: loc ? loc.c.chapterName : '',
+                session: sessionSnapshot(),
+                updatedAt: Date.now()
+            }));
+            // mergeFields: thay toàn bộ trường "session" (không trộn với phiên cũ), giữ nguyên điểm / số lượt
+            window.fb.setDoc(uref('progress', eId), data, { mergeFields: Object.keys(data) }).catch(e => {
+                console.warn('Không lưu được bài làm dở:', e);
+                sessionDirty = true;
+            });
+        }
+
+        function clearSession(eId) {
+            if (!currentUser || !fbReady()) return;
+            window.fb.setDoc(uref('progress', eId), { session: null }, { merge: true }).catch(logW);
+        }
+
+        function restoreSession(s) {
+            const src = currentExam.questions;
+            if (!Array.isArray(s.order) || s.order.length !== src.length) return false;
+            const list = [];
+            for (const o of s.order) {
+                const base = src[o.s];
+                if (!base) return false;
+                const q = JSON.parse(JSON.stringify(base));
+                q._src = o.s;
+                if (Array.isArray(o.p) && Array.isArray(q.options) && o.p.length === q.options.length) {
+                    const orig = q.options;
+                    q.options = o.p.map((from, i) => String.fromCharCode(65 + i) + '. ' + optText(orig[from]));
+                    q.correctAnswer = o.p.indexOf(base.correctAnswer);
+                    q._perm = o.p.slice();
+                }
+                list.push(q);
+            }
+            activeQuestions = list;
+            userAnswers = {};
+            Object.keys(s.answers || {}).forEach(k => { userAnswers[k] = Number(s.answers[k]); });
+            unsureQuestions = {};
+            Object.keys(s.unsure || {}).forEach(k => { if (s.unsure[k]) unsureQuestions[k] = true; });
+            currentQuestionIndex = Math.min(Math.max(0, Number(s.idx) || 0), list.length - 1);
+            activeMs = Number(s.activeMs) || 0;
+            activeSince = 0;
+            sessionStartAt = Number(s.startedAt) || Date.now();
+            timerReset();
+            if (Number(s.timerRemaining) > 0) { timerRemaining = Number(s.timerRemaining); renderTimer(); }
+            return true;
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                activeStop();
+                if (examViewActive && examMode === 'exam' && !examSubmitted && Object.keys(userAnswers).length) {
+                    sessionDirty = true;
+                    saveSessionNow();
+                }
+            } else if (examViewActive) {
+                activeStart();
+            }
+        });
+
+        // =====================================================================
         //  LÀM BÀI
         // =====================================================================
-        async function startExam(sId, cId, eId) {
+        function resetExamRuntime() {
+            examSubmitted = false;
+            activeMs = 0;
+            activeSince = 0;
+            sessionDirty = false;
+            clearTimeout(saveSessionTimer);
+            currentQuestionIndex = 0;
+            userAnswers = {};
+            unsureQuestions = {};
+            sessionStartAt = Date.now();
+        }
+
+        async function startExam(sId, cId, eId, fresh) {
+            if (!currentUser) { showAuthScreen(); return; }
             const loc = findExam(sId, cId, eId);
             if (!loc) return alert('Không tìm thấy bài học này (có thể vừa bị xóa từ máy khác).');
 
+            let copy;
             try {
                 showBusy('Đang tải đề...');
                 const questions = await getExamQuestions(loc.e);
-                const copy = JSON.parse(JSON.stringify(questions));
+                copy = JSON.parse(JSON.stringify(questions));
                 if (copy.length === 0) throw new Error('Đề này chưa có câu hỏi.');
                 copy.forEach((q, i) => { if (q.id == null) q.id = i + 1; });
-
-                currentExamRef = { sId, cId, eId };
-                examMode = 'exam';
-                currentExam = { title: loc.e.title, questions: copy };
-                document.getElementById('exam-title-header').innerText = currentExam.title;
-                document.getElementById('exam-badge-subject').innerText = loc.s.name;
-
-                activeQuestions = buildActiveQuestions(currentExam.questions);
-
-                currentQuestionIndex = 0;
-                userAnswers = {};
-                unsureQuestions = {};
-                timerReset();
-                switchTab('exam');
-                renderQuestion();
-                renderPalette();
-                updateStats();
             } catch (e) {
-                alert('Không tải được đề: ' + explainError(e));
-            } finally {
                 hideBusy();
+                return alert('Không tải được đề: ' + explainError(e));
             }
+            hideBusy();
+
+            if (examViewActive) switchTab('home');   // lưu bài đang làm (nếu có) trước khi đổi đề
+
+            currentExamRef = { sId, cId, eId };
+            examMode = 'exam';
+            currentExam = { title: loc.e.title, questions: copy };
+            currentExamRev = loc.e.rev || 0;
+            document.getElementById('exam-title-header').innerText = currentExam.title;
+            document.getElementById('exam-badge-subject').innerText = loc.s.name;
+            resetExamRuntime();
+
+            let restored = false;
+            const p = userProgress[eId];
+            const s = p && p.session;
+            if (!fresh && s && s.answers && Object.keys(s.answers).length) {
+                const n = Object.keys(s.answers).length;
+                if (s.examRev === currentExamRev && s.qCount === copy.length) {
+                    if (confirm('Bạn đang làm dở đề này (' + n + '/' + copy.length + ' câu).\n\nOK = Làm tiếp từ chỗ cũ\nHủy = Làm lại từ đầu')) {
+                        restored = restoreSession(s);
+                        if (!restored) toast('Không khôi phục được bài làm dở, bắt đầu lại từ đầu.', 'error');
+                    }
+                } else {
+                    toast('Đề đã được cập nhật nên bài làm dở cũ không dùng được nữa.', 'error');
+                }
+                if (!restored) clearSession(eId);
+            }
+
+            if (!restored) {
+                resetExamRuntime();
+                activeQuestions = buildActiveQuestions(currentExam.questions);
+                timerReset();
+            }
+
+            switchTab('exam');
+            renderQuestion();
+            renderPalette();
+            updateStats();
+            updateSubmitButton();
         }
+
+        function revealed() { return settings.showAnswer || examSubmitted; }
 
         function renderQuestion() {
             const container = document.getElementById('question-container');
@@ -1601,11 +2277,13 @@
             }
             const selectedAns = userAnswers[currentQuestionIndex];
             const isAnswered = selectedAns !== undefined;
+            const showRes = (isAnswered && revealed()) || examSubmitted;
 
             let html = `
-                <div class="flex justify-between items-start">
-                    <span class="bg-[#FFF5F8] text-[#D6336C] font-semibold px-3 py-1 rounded-lg text-sm border border-[#FFB6C1]">Câu ${currentQuestionIndex + 1} / ${activeQuestions.length}</span>
-                    <div class="flex items-center space-x-2">
+                ${examSubmitted ? '<div class="bg-slate-900 text-white text-xs rounded-lg px-3 py-2"><i class="fa-solid fa-flag-checkered mr-1"></i> Đã nộp bài - đang xem lại đáp án.</div>' : ''}
+                <div class="flex justify-between items-start gap-2">
+                    <span class="bg-[#FFF5F8] text-[#D6336C] font-semibold px-3 py-1 rounded-lg text-sm border border-[#FFB6C1] shrink-0">Câu ${currentQuestionIndex + 1} / ${activeQuestions.length}</span>
+                    <div class="flex items-center flex-wrap justify-end gap-2">
                         ${(isAdmin && examMode === 'exam') ? `<button onclick="openEditQuestionModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-2.5 py-1 rounded-lg font-medium transition flex items-center"><i class="fa-solid fa-pen-to-square mr-1.5 text-[#D6336C]"></i> Sửa câu hỏi</button><button onclick="deleteCurrentQuestion()" class="bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs px-2.5 py-1 rounded-lg font-medium transition flex items-center"><i class="fa-solid fa-trash mr-1.5"></i> Xóa câu hỏi</button>` : ''}
                         ${unsureQuestions[currentQuestionIndex] ? '<span class="bg-[#FF4081] text-white text-xs px-2.5 py-1 rounded-full font-bold">Phân vân</span>' : ''}
                     </div>
@@ -1618,17 +2296,21 @@
             q.options.forEach((opt, idx) => {
                 let btnStyle = "border-slate-200 hover:border-[#FFB6C1] hover:bg-[#FFF5F8] text-slate-700";
                 let iconHtml = '';
-                if (isAnswered) {
-                    if (settings.showAnswer) {
-                        if (idx === q.correctAnswer) { btnStyle = "bg-emerald-50 border-emerald-500 text-emerald-900 font-medium"; iconHtml = '<i class="fa-solid fa-circle-check text-emerald-600 ml-auto"></i>'; }
-                        else if (idx === selectedAns) { btnStyle = "bg-rose-50 border-rose-500 text-rose-900 font-medium"; iconHtml = '<i class="fa-solid fa-circle-xmark text-rose-600 ml-auto"></i>'; }
-                    } else if (idx === selectedAns) { btnStyle = "bg-[#FFF5F8] border-[#D6336C] text-[#D6336C] font-medium"; }
+                if (showRes) {
+                    if (idx === q.correctAnswer) { btnStyle = "bg-emerald-50 border-emerald-500 text-emerald-900 font-medium"; iconHtml = '<i class="fa-solid fa-circle-check text-emerald-600 ml-auto"></i>'; }
+                    else if (idx === selectedAns) { btnStyle = "bg-rose-50 border-rose-500 text-rose-900 font-medium"; iconHtml = '<i class="fa-solid fa-circle-xmark text-rose-600 ml-auto"></i>'; }
+                } else if (isAnswered && idx === selectedAns) {
+                    btnStyle = "bg-[#FFF5F8] border-[#D6336C] text-[#D6336C] font-medium";
                 }
                 html += `<button onclick="selectAnswer(${idx})" class="w-full text-left p-3.5 rounded-xl border-2 transition flex items-center justify-between text-sm md:text-base ${btnStyle}"><span class="whitespace-pre-line">${String.fromCharCode(65 + idx)}. ${fmt(optText(opt))}</span>${iconHtml}</button>`;
             });
             html += `</div>`;
 
-            if (isAnswered && settings.showAnswer && q.explanation && q.explanation.trim() !== "") {
+            if (examSubmitted && !isAnswered) {
+                html += `<p class="text-xs text-amber-600"><i class="fa-solid fa-circle-exclamation mr-1"></i>Bạn chưa làm câu này.</p>`;
+            }
+
+            if (showRes && q.explanation && q.explanation.trim() !== "") {
                 html += `
                     <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 text-sm space-y-1">
                         <span class="font-bold text-slate-900 block"><i class="fa-solid fa-circle-info text-blue-600 mr-1"></i> Giải thích chi tiết:</span>
@@ -1670,11 +2352,8 @@
             if (!text) return alert('Nội dung câu hỏi không được để trống!');
             if (opts.some(o => !o)) return alert('Vui lòng nhập đủ 4 đáp án A, B, C, D!');
 
-            // Thứ tự đang HIỂN THỊ (có thể đã bị đảo)
             const shownOptions = opts.map((o, i) => String.fromCharCode(65 + i) + '. ' + o);
 
-            // Thứ tự GỐC để lưu lên máy chủ: nếu câu đang bị đảo đáp án thì đưa về đúng vị trí gốc,
-            // tránh việc lưu làm đổi vĩnh viễn thứ tự đáp án của đề.
             let storedOptions = shownOptions;
             let storedCorrect = correct;
             if (Array.isArray(q._perm) && q._perm.length === 4) {
@@ -1692,7 +2371,6 @@
                 const { db, doc, getDoc } = window.fb;
                 const ref = doc(db, COL, EXAM_DOC_PREFIX + eId);
 
-                // Đọc lại bản mới nhất trên máy chủ để không ghi đè các chỉnh sửa khác
                 const snap = await getDoc(ref);
                 if (!snap.exists()) throw new Error('Không tìm thấy nội dung đề trên máy chủ.');
                 const questions = snap.data().questions || [];
@@ -1716,8 +2394,8 @@
                     if (de) { de.rev = rev; de.qCount = questions.length; }
                 });
                 examCache[eId] = { rev: rev, questions: questions };
+                currentExamRev = rev;
 
-                // Cập nhật đề gốc đang giữ trong bộ nhớ để lần đảo sau không "quay về" nội dung cũ
                 const srcQ = (currentExam.questions[q._src] && currentExam.questions[q._src].id === q.id)
                     ? currentExam.questions[q._src]
                     : currentExam.questions.find(item => item.id === q.id);
@@ -1728,7 +2406,6 @@
                     srcQ.explanation = explanation;
                 }
 
-                // Câu đang hiển thị giữ nguyên thứ tự đã đảo
                 q.questionText = text;
                 q.options = shownOptions;
                 q.correctAnswer = correct;
@@ -1738,6 +2415,7 @@
                 renderQuestion();
                 renderPalette();
                 updateStats();
+                markDirty();
                 toast('Đã cập nhật câu hỏi thành công!');
             } catch (e) {
                 alert('Lưu câu hỏi thất bại: ' + explainError(e));
@@ -1747,7 +2425,7 @@
         }
 
         // =====================================================================
-        //  XÓA CÂU HỎI (Admin) - xóa vĩnh viễn khỏi đề trên máy chủ
+        //  XÓA CÂU HỎI (Admin)
         // =====================================================================
         async function deleteCurrentQuestion() {
             if (!requireWrite()) return;
@@ -1781,8 +2459,8 @@
                     if (de) { de.rev = rev; de.qCount = questions.length; }
                 });
                 examCache[eId] = { rev: rev, questions: questions };
+                currentExamRev = rev;
 
-                // Cập nhật bộ nhớ đang làm bài, giữ nguyên tiến độ các câu còn lại
                 const removedSrc = q._src;
                 if (currentExam.questions[removedSrc] && currentExam.questions[removedSrc].id === q.id) {
                     currentExam.questions.splice(removedSrc, 1);
@@ -1809,6 +2487,7 @@
                 renderQuestion();
                 renderPalette();
                 updateStats();
+                markDirty();
                 toast('Đã xóa câu hỏi.');
             } catch (e) {
                 alert('Xóa câu hỏi thất bại: ' + explainError(e));
@@ -1817,29 +2496,53 @@
             }
         }
 
+        // =====================================================================
+        //  CHỌN ĐÁP ÁN -> cập nhật câu sai / thống kê / bài làm dở
+        // =====================================================================
+        function saveMistake(q, chosenText) {
+            if (!currentUser || !fbReady()) return;
+            const { setDoc, increment } = window.fb;
+            const id = q._id || mistakeId(q.questionText);
+            const exists = userMistakes.some(m => m._id === id);
+            let src = { srcSubject: q.srcSubject || '', srcChapter: q.srcChapter || '', srcExam: q.srcExam || '' };
+            if (examMode === 'exam' && currentExamRef) {
+                const loc = findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId);
+                if (loc) src = { srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title };
+            }
+            const now = new Date().toISOString();
+            const data = JSON.parse(JSON.stringify({
+                questionText: q.questionText,
+                options: q.options,
+                correctAnswer: q.correctAnswer,
+                explanation: q.explanation || '',
+                ...src,
+                userChoice: chosenText,
+                lastWrongAt: now
+            }));
+            if (!exists) data.dateAdded = now;
+            data.wrongCount = increment(1);
+            setDoc(uref('mistakes', id), data, { merge: true }).catch(e => toast('Không lưu được câu sai: ' + explainError(e), 'error'));
+        }
+
+        function markMistakeRight(q) {
+            if (!currentUser || !fbReady()) return;
+            const id = q._id || mistakeId(q.questionText);
+            if (!userMistakes.some(m => m._id === id)) return;
+            const { setDoc, increment } = window.fb;
+            setDoc(uref('mistakes', id), { rightCount: increment(1), lastRightAt: new Date().toISOString() }, { merge: true }).catch(logW);
+        }
+
         function selectAnswer(optIdx) {
+            if (examSubmitted) return;
             if (userAnswers[currentQuestionIndex] !== undefined) return;
             userAnswers[currentQuestionIndex] = optIdx;
-            let q = activeQuestions[currentQuestionIndex];
+            const q = activeQuestions[currentQuestionIndex];
+            const isRight = optIdx === q.correctAnswer;
 
-            if (optIdx !== q.correctAnswer) {
-                const chosenText = optText(q.options[optIdx]);   // nội dung đáp án đã chọn (không phụ thuộc thứ tự đảo)
-                if (!userMistakes.some(m => m.questionText === q.questionText)) {
-                    const { _src, _perm, ...clean } = q;   // không lưu thông tin nội bộ của việc đảo
-                    // Ghi nhớ nguồn (môn / chương / bài) để gộp nhóm trong sổ tay câu sai
-                    let srcInfo = {};
-                    if (examMode === 'exam' && currentExamRef) {
-                        const loc = findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId);
-                        if (loc) srcInfo = { srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title };
-                    }
-                    userMistakes.push({ ...clean, ...srcInfo, userChoice: chosenText, dateAdded: new Date().toISOString() });
-                    saveMistakes();
-                } else {
-                    // Câu sai cũ chưa có đáp án đã chọn: bổ sung khi làm sai lại
-                    const existing = userMistakes.find(m => m.questionText === q.questionText);
-                    if (existing && !existing.userChoice) { existing.userChoice = chosenText; saveMistakes(); }
-                }
-            }
+            recordAnswer(isRight);
+            if (!isRight) saveMistake(q, optText(q.options[optIdx]));
+            else markMistakeRight(q);
+            markDirty();
 
             renderQuestion();
             renderPalette();
@@ -1850,10 +2553,10 @@
             }
         }
 
-        function nextQuestion() { if (currentQuestionIndex < activeQuestions.length - 1) { currentQuestionIndex++; renderQuestion(); renderPalette(); } }
-        function prevQuestion() { if (currentQuestionIndex > 0) { currentQuestionIndex--; renderQuestion(); renderPalette(); } }
-        function goToQuestion(idx) { currentQuestionIndex = idx; renderQuestion(); renderPalette(); }
-        function markUnsure() { unsureQuestions[currentQuestionIndex] = !unsureQuestions[currentQuestionIndex]; renderQuestion(); renderPalette(); }
+        function nextQuestion() { if (currentQuestionIndex < activeQuestions.length - 1) { currentQuestionIndex++; renderQuestion(); renderPalette(); markDirty(); } }
+        function prevQuestion() { if (currentQuestionIndex > 0) { currentQuestionIndex--; renderQuestion(); renderPalette(); markDirty(); } }
+        function goToQuestion(idx) { currentQuestionIndex = idx; renderQuestion(); renderPalette(); markDirty(); }
+        function markUnsure() { unsureQuestions[currentQuestionIndex] = !unsureQuestions[currentQuestionIndex]; if (!unsureQuestions[currentQuestionIndex]) delete unsureQuestions[currentQuestionIndex]; renderQuestion(); renderPalette(); markDirty(); }
 
         function renderPalette() {
             const palette = document.getElementById('question-palette');
@@ -1861,8 +2564,10 @@
             activeQuestions.forEach((_, idx) => {
                 let bg = "bg-slate-100 text-slate-700 hover:bg-slate-200";
                 if (userAnswers[idx] !== undefined) {
-                    if (!settings.showAnswer) bg = "bg-sky-500 text-white";   // đã làm nhưng chưa tiết lộ đúng/sai
+                    if (!revealed()) bg = "bg-sky-500 text-white";
                     else bg = (userAnswers[idx] === activeQuestions[idx].correctAnswer) ? "bg-emerald-600 text-white" : "bg-rose-600 text-white";
+                } else if (examSubmitted) {
+                    bg = "bg-amber-100 text-amber-800";
                 }
                 if (unsureQuestions[idx]) bg = "bg-[#FF4081] text-white";
                 if (idx === currentQuestionIndex) bg += " ring-2 ring-[#D6336C]";
@@ -1871,28 +2576,140 @@
             palette.innerHTML = html;
         }
 
-        function updateStats() {
-            let completed = Object.keys(userAnswers).length;
+        function countCorrect() {
             let correct = 0;
             Object.keys(userAnswers).forEach(idx => { if (activeQuestions[idx] && userAnswers[idx] === activeQuestions[idx].correctAnswer) correct++; });
-            let score = activeQuestions.length > 0 ? (correct / activeQuestions.length) * 10 : 0;
+            return correct;
+        }
+
+        function updateStats() {
+            const completed = Object.keys(userAnswers).length;
+            const correct = countCorrect();
+            const score = activeQuestions.length > 0 ? (correct / activeQuestions.length) * 10 : 0;
             document.getElementById('stat-completed').innerText = `${completed}/${activeQuestions.length}`;
-            // Khi tắt "Hiện đáp án ngay" thì ẩn số câu đúng và điểm để không lộ kết quả
-            const reveal = settings.showAnswer;
+            const reveal = revealed();
             document.getElementById('stat-correct').innerText = reveal ? correct : '—';
             document.getElementById('stat-score').innerText = reveal ? score.toFixed(2) : '—';
         }
 
         // =====================================================================
-        //  ĐẾM NGƯỢC GIỜ
-        //  Dùng mốc thời gian kết thúc (Date.now) nên vẫn chạy đúng khi tab bị trình duyệt làm chậm.
-        //  Rời khỏi màn hình làm bài thì đồng hồ tự tạm dừng. Hết giờ: báo âm thanh + hiện kết quả.
+        //  NỘP BÀI -> lịch sử + tiến độ
         // =====================================================================
-        let timerRemaining = 0;      // số giây còn lại
-        let timerEndAt = 0;          // mốc kết thúc (ms)
+        function updateSubmitButton() {
+            const btn = document.getElementById('btn-submit-exam');
+            if (examSubmitted) {
+                btn.innerHTML = '<i class="fa-solid fa-rotate-right mr-1"></i> Làm lại đề';
+                btn.className = 'w-full bg-[#D6336C] hover:bg-[#FF4081] text-white py-2 rounded-xl text-sm font-semibold transition';
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-paper-plane mr-1"></i> Nộp bài';
+                btn.className = 'w-full bg-slate-900 hover:bg-slate-800 text-white py-2 rounded-xl text-sm font-semibold transition';
+            }
+        }
+        function submitOrRestart() {
+            if (examSubmitted) restartExam();
+            else submitExam(false);
+        }
+
+        function submitExam(auto) {
+            if (!currentExam || examSubmitted || !activeQuestions.length) return;
+            const total = activeQuestions.length;
+            const answered = Object.keys(userAnswers).length;
+            const correct = countCorrect();
+            if (!auto) {
+                if (answered === 0) return alert('Bạn chưa làm câu nào.');
+                if (answered < total && !confirm('Bạn mới làm ' + answered + '/' + total + ' câu. Các câu chưa làm tính là sai. Nộp bài?')) return;
+            }
+
+            timerPause();
+            const durationSec = Math.round(activeTotal() / 1000);
+            const score = Math.round(correct / total * 1000) / 100;
+            examSubmitted = true;
+            clearTimeout(saveSessionTimer);
+            sessionDirty = false;
+
+            const result = {
+                mode: examMode, title: currentExam.title, total, answered, correct, score, durationSec,
+                startedAt: sessionStartAt || Date.now(), finishedAt: Date.now(),
+                subject: 'Sổ tay câu sai', chapter: '', examId: ''
+            };
+            let prevBest = null;
+            if (examMode === 'exam' && currentExamRef) {
+                const loc = findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId);
+                result.examId = currentExamRef.eId;
+                result.subject = loc ? loc.s.name : '';
+                result.chapter = loc ? loc.c.chapterName : '';
+                const pv = userProgress[currentExamRef.eId];
+                if (pv && pv.attempts > 0) prevBest = Number(pv.bestScore) || 0;
+            }
+
+            renderQuestion();
+            renderPalette();
+            updateStats();
+            updateSubmitButton();
+            updateMistakeBadge();
+            showResultModal(result, prevBest);
+
+            if (currentUser && fbReady()) {
+                const { setDoc, doc, increment } = window.fb;
+                setDoc(doc(ucol('history')), JSON.parse(JSON.stringify(result))).catch(e => toast('Không lưu được lịch sử: ' + explainError(e), 'error'));
+                setDoc(uref(), { totalAttempts: increment(1) }, { merge: true }).catch(logW);
+                if (examMode === 'exam' && currentExamRef) {
+                    const { sId, cId, eId } = currentExamRef;
+                    setDoc(uref('progress', eId), {
+                        examId: eId, sId, cId, title: result.title, subject: result.subject, chapter: result.chapter,
+                        attempts: increment(1), lastScore: score,
+                        bestScore: Math.max(prevBest == null ? 0 : prevBest, score),
+                        lastAt: Date.now(), updatedAt: Date.now(), session: null
+                    }, { merge: true }).catch(logW);
+                }
+                historyCache = null;
+            }
+        }
+
+        function showResultModal(r, prevBest) {
+            const cls = r.score >= 8 ? 'text-emerald-600' : r.score >= 5 ? 'text-sky-600' : 'text-rose-600';
+            let extra = '';
+            if (prevBest != null) {
+                extra = r.score > prevBest
+                    ? `<p class="text-xs text-emerald-600 font-semibold"><i class="fa-solid fa-trophy mr-1"></i>Kỷ lục mới! (cao nhất trước: ${prevBest.toFixed(2)})</p>`
+                    : `<p class="text-xs text-slate-400">Điểm cao nhất của bạn: ${prevBest.toFixed(2)}</p>`;
+            }
+            document.getElementById('result-body').innerHTML = `
+                <div class="text-sm text-slate-500">${esc(r.title)}</div>
+                <div class="text-5xl font-bold ${cls} my-2">${r.score.toFixed(2)}</div>
+                ${extra}
+                <div class="grid grid-cols-3 gap-2 text-sm mt-3">
+                    <div class="bg-emerald-50 rounded-xl p-2"><div class="font-bold text-emerald-700">${r.correct}</div><div class="text-[11px] text-slate-500">Đúng</div></div>
+                    <div class="bg-rose-50 rounded-xl p-2"><div class="font-bold text-rose-700">${r.answered - r.correct}</div><div class="text-[11px] text-slate-500">Sai</div></div>
+                    <div class="bg-slate-100 rounded-xl p-2"><div class="font-bold text-slate-700">${r.total - r.answered}</div><div class="text-[11px] text-slate-500">Bỏ trống</div></div>
+                </div>
+                <p class="text-xs text-slate-400 mt-3"><i class="fa-regular fa-clock mr-1"></i>Thời gian làm: ${fmtDuration(r.durationSec)}</p>
+            `;
+            document.getElementById('modal-result').classList.remove('hidden');
+        }
+        function closeResultModal() { document.getElementById('modal-result').classList.add('hidden'); }
+
+        function restartExam() {
+            closeResultModal();
+            if (examMode === 'exam' && currentExamRef) {
+                const r = currentExamRef;
+                startExam(r.sId, r.cId, r.eId, true);
+            } else if (currentExam) {
+                resetExamRuntime();
+                activeStart();
+                activeQuestions = buildActiveQuestions(currentExam.questions);
+                timerReset();
+                renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+            }
+        }
+
+        // =====================================================================
+        //  ĐẾM NGƯỢC GIỜ
+        // =====================================================================
+        let timerRemaining = 0;
+        let timerEndAt = 0;
         let timerInterval = null;
         let timerRunning = false;
-        let examViewActive = false;  // đang ở màn hình làm bài?
 
         function pad2(n) { return String(n).padStart(2, '0'); }
         function formatTime(sec) {
@@ -1925,6 +2742,7 @@
             } catch (e) {}
         }
         function timerToggle() {
+            if (examSubmitted) return;
             if (timerRunning) { timerPause(); return; }
             if (timerRemaining <= 0) {
                 const m = getTimerMinutes();
@@ -1957,14 +2775,8 @@
             timerRemaining = 0;
             renderTimer();
             timerBeep();
-            toast('Hết giờ!', 'error');
-            setTimeout(function () {
-                let correct = 0;
-                Object.keys(userAnswers).forEach(i => { if (activeQuestions[i] && userAnswers[i] === activeQuestions[i].correctAnswer) correct++; });
-                const total = activeQuestions.length;
-                const score = total > 0 ? (correct / total) * 10 : 0;
-                alert('HẾT GIỜ!\nĐã làm: ' + Object.keys(userAnswers).length + '/' + total + ' câu\nĐúng: ' + correct + '\nĐiểm: ' + score.toFixed(2));
-            }, 100);
+            toast('Hết giờ! Bài đã được nộp tự động.', 'error');
+            setTimeout(function () { submitExam(true); }, 100);
         }
         function timerReset() {
             clearInterval(timerInterval);
@@ -1977,6 +2789,7 @@
             let m = getTimerMinutes();
             if (!m) { m = 30; document.getElementById('timer-minutes').value = m; alert('Số phút phải lớn hơn 0, đã đặt lại 30 phút.'); }
             try { localStorage.setItem('vmu_timer_minutes', String(m)); } catch (e) {}
+            if (currentUser && fbReady()) window.fb.setDoc(uref(), { timerMinutes: m }, { merge: true }).catch(logW);
             if (!timerRunning) { timerRemaining = Math.round(m * 60); renderTimer(); }
         }
         function loadTimerSettings() {
@@ -1988,9 +2801,7 @@
             renderTimer();
         }
 
-        // ----- Cài đặt: lưu vào localStorage + luôn đồng bộ với ô tick trên giao diện -----
-        // (Trình duyệt như Firefox / nút Back / Reload có thể tự khôi phục trạng thái ô tick trong khi biến JS về mặc định,
-        //  khiến công tắc hiện BẬT nhưng thực tế đang TẮT -> trông như "đảo không hoạt động".)
+        // ----- Cài đặt: lưu trong tài khoản + localStorage, luôn khớp với ô tick -----
         const SETTING_IDS = {
             showAnswer: 'setting-show-answer',
             autoNext: 'setting-auto-next',
@@ -1999,6 +2810,7 @@
         };
         function saveSettings() {
             try { localStorage.setItem('vmu_settings', JSON.stringify(settings)); } catch (e) {}
+            if (currentUser && fbReady()) window.fb.setDoc(uref(), { settings: { ...settings } }, { merge: true }).catch(logW);
         }
         function syncSettingsToUI() {
             Object.keys(SETTING_IDS).forEach(k => {
@@ -2028,14 +2840,13 @@
         function toggleShuffleAnswers(el) { settings.shuffleA = el.checked; saveSettings(); reshuffleNow(); }
 
         // =====================================================================
-        //  ÔN CÂU SAI (gộp nhóm theo môn › chương › bài)
+        //  ÔN CÂU SAI (gộp nhóm theo môn › chương › bài) - lưu trong tài khoản
         // =====================================================================
         let mistakeGroups = [];
-        let collapsedMistakes = {};   // khóa nhóm/bài -> true nếu đang thu gọn (mặc định mở)
+        let collapsedMistakes = {};
 
         function mistakeKey(g, ex) { return g.subject + '||' + g.chapter + (ex ? '||' + ex.title : ''); }
 
-        // ei bỏ trống = thu gọn/mở cả chương; có ei = thu gọn/mở một bài
         function toggleMistakeCollapse(gi, ei) {
             const g = mistakeGroups[gi];
             if (!g) return;
@@ -2055,7 +2866,7 @@
 
         function updateMistakeBadge() {
             const badge = document.getElementById('badge-mistakes');
-            if (examViewActive && !settings.showAnswer) return;   // đang ẩn đáp án: không để số câu sai làm lộ kết quả
+            if (examViewActive && !revealed()) return;
             if (userMistakes.length > 0) {
                 badge.innerText = userMistakes.length;
                 badge.classList.remove('hidden');
@@ -2141,8 +2952,19 @@
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 ${eCollapsed ? 'hidden' : ''}">`;
                     ex.idxs.forEach((idx, n) => {
                         const m = userMistakes[idx];
-                        html += `<div class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3"><div class="flex justify-between items-start"><span class="bg-[#FFF5F8] text-[#D6336C] font-semibold px-3 py-1 rounded-lg text-xs border border-[#FFB6C1]">Câu sai #${n + 1}</span><button onclick="removeMistake(${idx})" class="text-slate-400 hover:text-[#D6336C] text-xs">Đã thuộc (Xóa)</button></div><h4 class="font-semibold text-slate-900 text-sm whitespace-pre-line">${fmt(m.questionText)}</h4><div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">`;
-                        m.options.forEach((opt, oIdx) => {
+                        const wc = Number(m.wrongCount) || 1, rc = Number(m.rightCount) || 0;
+                        html += `<div class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+                            <div class="flex justify-between items-start gap-2">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="bg-[#FFF5F8] text-[#D6336C] font-semibold px-3 py-1 rounded-lg text-xs border border-[#FFB6C1]">Câu sai #${n + 1}</span>
+                                    <span class="text-[10px] text-rose-600 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5">Sai ${wc} lần</span>
+                                    ${rc ? `<span class="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">Đúng lại ${rc} lần</span>` : ''}
+                                </div>
+                                <button onclick="removeMistake(${idx})" class="text-slate-400 hover:text-[#D6336C] text-xs shrink-0">Đã thuộc (Xóa)</button>
+                            </div>
+                            <h4 class="font-semibold text-slate-900 text-sm whitespace-pre-line">${fmt(m.questionText)}</h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">`;
+                        (m.options || []).forEach((opt, oIdx) => {
                             const isRight = oIdx === m.correctAnswer;
                             html += `<div class="p-2.5 rounded-xl border whitespace-pre-line ${isRight ? "bg-emerald-50 border-emerald-500 text-emerald-900 font-medium" : "bg-slate-50 border-slate-200 text-slate-600"}">${String.fromCharCode(65 + oIdx)}. ${fmt(optText(opt))}</div>`;
                         });
@@ -2155,28 +2977,37 @@
             container.innerHTML = html;
         }
 
-        function removeMistake(idx) {
-            userMistakes.splice(idx, 1);
-            saveMistakes();
-            renderMistakes();
+        async function deleteMistakesByIds(ids) {
+            if (!currentUser || !fbReady() || !ids.length) return;
+            try {
+                await batchCommit(ids.map(id => b => b.delete(uref('mistakes', id))));
+            } catch (e) {
+                alert('Xóa câu sai thất bại: ' + explainError(e));
+            }
         }
 
-        function deleteAllMistakes() {
+        function removeMistake(idx) {
+            const m = userMistakes[idx];
+            if (!m || !currentUser) return;
+            window.fb.deleteDoc(uref('mistakes', m._id)).catch(e => alert('Xóa thất bại: ' + explainError(e)));
+        }
+
+        async function deleteAllMistakes() {
             if (userMistakes.length === 0) return;
-            if (!confirm('Xóa TOÀN BỘ ' + userMistakes.length + ' câu sai trên thiết bị này? Không thể hoàn tác.')) return;
-            userMistakes = [];
-            saveMistakes();
-            renderMistakes();
+            if (!confirm('Xóa TOÀN BỘ ' + userMistakes.length + ' câu sai khỏi tài khoản? Không thể hoàn tác.')) return;
+            showBusy('Đang xóa...');
+            await deleteMistakesByIds(userMistakes.map(m => m._id));
+            hideBusy();
             toast('Đã xóa toàn bộ câu sai.');
         }
 
-        // ----- Xuất câu sai ra CSV (mở được bằng Excel, có BOM để không lỗi tiếng Việt) -----
+        // ----- Xuất câu sai ra CSV (mở được bằng Excel) -----
         function plainText(s) { return latexSymbols(String(s == null ? '' : s)).replace(/\\[()\[\]]/g, '').replace(/\*\*/g, '').replace(/\*/g, '').trim(); }
         function csvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
 
         function exportMistakes() {
             if (userMistakes.length === 0) return alert('Chưa có câu sai nào để xuất.');
-            const rows = [['STT', 'Chủ đề', 'Phần', 'Tên bài', 'Câu hỏi', 'Đáp án đã chọn', 'Đáp án đúng']];
+            const rows = [['STT', 'Chủ đề', 'Phần', 'Tên bài', 'Câu hỏi', 'Đáp án đã chọn', 'Đáp án đúng', 'Số lần sai', 'Số lần đúng lại']];
             let n = 0;
             buildMistakeGroups().forEach(g => g.exams.forEach(ex => ex.idxs.forEach(idx => {
                 const m = userMistakes[idx];
@@ -2195,7 +3026,9 @@
                     m.srcExam || '',
                     plainText(m.questionText),
                     chosen,
-                    correctText
+                    correctText,
+                    Number(m.wrongCount) || 1,
+                    Number(m.rightCount) || 0
                 ]);
             })));
             const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
@@ -2211,21 +3044,18 @@
             toast('Đã xuất ' + n + ' câu sai.');
         }
 
-        // ei = -1: xóa cả chương; ei >= 0: xóa một bài trong chương
-        function deleteMistakeGroup(gi, ei) {
+        async function deleteMistakeGroup(gi, ei) {
             const g = mistakeGroups[gi];
             if (!g) return;
             const idxs = ei < 0 ? g.exams.flatMap(e => e.idxs) : (g.exams[ei] ? g.exams[ei].idxs : []);
             if (idxs.length === 0) return;
             const label = ei < 0 ? 'chương này' : 'bài "' + g.exams[ei].title + '"';
             if (!confirm('Xóa ' + idxs.length + ' câu sai của ' + label + '?')) return;
-            const drop = new Set(idxs);
-            userMistakes = userMistakes.filter((_, i) => !drop.has(i));
-            saveMistakes();
-            renderMistakes();
+            showBusy('Đang xóa...');
+            await deleteMistakesByIds(idxs.map(i => userMistakes[i]._id));
+            hideBusy();
         }
 
-        // Không truyền tham số = luyện tất cả; (gi) = cả chương; (gi, ei) = một bài
         function startMistakeReview(gi, ei) {
             if (userMistakes.length === 0) return;
             let list = userMistakes;
@@ -2242,18 +3072,189 @@
             currentExam = { title: title, questions: JSON.parse(JSON.stringify(list)) };
             document.getElementById('exam-title-header').innerText = currentExam.title;
             document.getElementById('exam-badge-subject').innerText = "Sổ tay câu sai";
+            resetExamRuntime();
             activeQuestions = buildActiveQuestions(currentExam.questions);
-            currentQuestionIndex = 0; userAnswers = {}; unsureQuestions = {};
             timerReset();
             switchTab('exam');
-            renderQuestion(); renderPalette(); updateStats();
+            renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
         }
 
         // =====================================================================
-        //  SAO LƯU / KHÔI PHỤC (JSON tương thích với bản cũ)
+        //  THỐNG KÊ CÁ NHÂN
+        // =====================================================================
+        async function loadStats() {
+            if (!currentUser || !fbReady() || statsLoading) return;
+            statsLoading = true;
+            statsError = '';
+            renderStats();
+            try {
+                const { getDocs, query, orderBy, limit, where } = window.fb;
+                const [hSnap, dSnap] = await Promise.all([
+                    getDocs(query(ucol('history'), orderBy('finishedAt', 'desc'), limit(50))),
+                    getDocs(query(ucol('daily'), where('date', '>=', dayKeyOffset(-59))))
+                ]);
+                historyCache = hSnap.docs.map(d => ({ ...d.data(), _id: d.id }));
+                dailyCache = {};
+                dSnap.docs.forEach(d => { dailyCache[d.id] = d.data(); });
+            } catch (e) {
+                statsError = explainError(e);
+            } finally {
+                statsLoading = false;
+                renderStats();
+            }
+        }
+
+        function calcStreak() {
+            if (!dailyCache) return 0;
+            const has = k => dailyCache[k] && Number(dailyCache[k].answered) > 0;
+            let start = has(dayKeyOffset(0)) ? 0 : -1;
+            let s = 0;
+            for (let i = start; i > -60; i--) { if (has(dayKeyOffset(i))) s++; else break; }
+            return s;
+        }
+
+        function scoreClass(sc) { return sc >= 8 ? 'text-emerald-600' : sc >= 5 ? 'text-sky-600' : 'text-rose-600'; }
+
+        function renderStats() {
+            const el = document.getElementById('stats-container');
+            if (!currentUser) { el.innerHTML = ''; return; }
+            const p = userProfile || {};
+            const tA = Number(p.totalAnswered) || 0, tC = Number(p.totalCorrect) || 0, tAt = Number(p.totalAttempts) || 0;
+            const acc = tA ? Math.round(tC * 100 / tA) : 0;
+            const since = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().toLocaleDateString('vi-VN') : '';
+            const streak = calcStreak();
+
+            let html = `
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap justify-between items-center gap-3">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-900">Góc học tập của ${esc(displayNameOf())}</h2>
+                        <p class="text-sm text-slate-500">${since ? 'Tham gia từ ' + esc(since) + ' · ' : ''}Dữ liệu được lưu trong tài khoản, đăng nhập máy nào cũng thấy.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="loadStats()" class="text-sm bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-4 py-2 rounded-xl font-medium transition"><i class="fa-solid fa-rotate mr-1"></i> Làm mới</button>
+                        <button onclick="resetMyProgress()" class="text-sm bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 px-4 py-2 rounded-xl font-medium transition"><i class="fa-solid fa-eraser mr-1"></i> Đặt lại tiến độ</button>
+                    </div>
+                </div>`;
+
+            if (statsError) html += `<div class="bg-red-50 border border-red-300 text-red-800 rounded-2xl p-4 text-sm">Không tải được thống kê: ${esc(statsError)}</div>`;
+
+            const card = (icon, color, val, label) => `
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                    <div class="text-xs text-slate-500 flex items-center gap-1.5"><i class="fa-solid ${icon} ${color}"></i>${label}</div>
+                    <div class="text-2xl font-bold text-slate-900 mt-1">${val}</div>
+                </div>`;
+            html += `<div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+                ${card('fa-pen-to-square', 'text-[#D6336C]', tA.toLocaleString('vi-VN'), 'Câu đã làm')}
+                ${card('fa-bullseye', 'text-emerald-600', acc + '%', 'Tỉ lệ đúng')}
+                ${card('fa-flag-checkered', 'text-slate-700', tAt.toLocaleString('vi-VN'), 'Lượt nộp bài')}
+                ${card('fa-fire', 'text-orange-500', dailyCache ? streak + ' ngày' : '…', 'Chuỗi ngày học')}
+                ${card('fa-triangle-exclamation', 'text-rose-500', userMistakes.length, 'Câu sai đang lưu')}
+            </div>`;
+
+            // Biểu đồ 14 ngày
+            const days = [];
+            for (let i = 13; i >= 0; i--) {
+                const k = dayKeyOffset(-i);
+                const d = (dailyCache || {})[k] || {};
+                days.push({ k, a: Number(d.answered) || 0, c: Number(d.correct) || 0 });
+            }
+            const maxA = Math.max(1, ...days.map(d => d.a));
+            html += `<div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+                <div class="flex flex-wrap justify-between items-center gap-2">
+                    <h3 class="font-bold text-slate-800"><i class="fa-solid fa-chart-column text-[#D6336C] mr-2"></i>Hoạt động 14 ngày gần nhất</h3>
+                    <div class="flex items-center gap-3 text-xs text-slate-500"><span><span class="inline-block w-3 h-3 rounded-sm bg-emerald-500 align-middle mr-1"></span>Đúng</span><span><span class="inline-block w-3 h-3 rounded-sm bg-rose-200 align-middle mr-1"></span>Sai</span></div>
+                </div>
+                ${dailyCache ? `<div class="flex items-end gap-1 sm:gap-2 h-44">` + days.map(d => `
+                    <div class="flex-1 flex flex-col items-center gap-1 h-full min-w-0" title="${d.k}: ${d.a} câu, đúng ${d.c}">
+                        <span class="text-[10px] text-slate-400 h-3">${d.a || ''}</span>
+                        <div class="w-full flex-1 flex items-end">
+                            <div class="w-full rounded-t-md bg-rose-200 relative overflow-hidden" style="height:${(d.a / maxA * 100).toFixed(1)}%; min-height:${d.a ? 4 : 0}px">
+                                <div class="absolute bottom-0 left-0 right-0 bg-emerald-500" style="height:${d.a ? (d.c / d.a * 100).toFixed(1) : 0}%"></div>
+                            </div>
+                        </div>
+                        <span class="text-[9px] sm:text-[10px] ${d.k === todayKey() ? 'text-[#D6336C] font-bold' : 'text-slate-500'}">${d.k.slice(8)}/${d.k.slice(5, 7)}</span>
+                    </div>`).join('') + `</div>`
+                : `<div class="h-44 flex items-center justify-center text-sm text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải...</div>`}
+            </div>`;
+
+            // Tiến độ theo môn
+            const subs = appData.subjects || [];
+            if (subs.length) {
+                html += `<div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
+                    <h3 class="font-bold text-slate-800"><i class="fa-solid fa-list-check text-[#D6336C] mr-2"></i>Tiến độ theo môn</h3>`;
+                subs.forEach(s => {
+                    let total = 0, done = 0, sum = 0;
+                    s.chapters.forEach(c => c.exams.forEach(e => {
+                        total++;
+                        const pr = userProgress[e.id];
+                        if (pr && pr.attempts > 0) { done++; sum += Number(pr.bestScore) || 0; }
+                    }));
+                    const pct = total ? Math.round(done * 100 / total) : 0;
+                    const avg = done ? sum / done : null;
+                    html += `<div class="space-y-1">
+                        <div class="flex flex-wrap justify-between gap-2 text-sm">
+                            <span class="font-medium text-slate-700">${esc(s.name)}</span>
+                            <span class="text-slate-500 text-xs">${done}/${total} bài · ${pct}%${avg != null ? ` · TB điểm cao nhất <b class="${scoreClass(avg)}">${avg.toFixed(2)}</b>` : ''}</span>
+                        </div>
+                        <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-[#FF4081] to-[#D6336C]" style="width:${pct}%"></div></div>
+                    </div>`;
+                });
+                html += `</div>`;
+            }
+
+            // Lịch sử
+            html += `<div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+                <h3 class="font-bold text-slate-800"><i class="fa-solid fa-clock-rotate-left text-[#D6336C] mr-2"></i>Lịch sử làm bài <span class="text-xs font-normal text-slate-400">(50 lượt gần nhất)</span></h3>`;
+            if (!historyCache) {
+                html += `<p class="text-sm text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải...</p>`;
+            } else if (!historyCache.length) {
+                html += `<p class="text-sm text-slate-400">Chưa có lượt nộp bài nào. Làm xong một đề và bấm <b>Nộp bài</b> để lưu kết quả.</p>`;
+            } else {
+                html += `<div class="overflow-x-auto"><table class="w-full text-sm">
+                    <thead><tr class="text-left text-xs text-slate-500 border-b">
+                        <th class="py-2 pr-3 font-medium">Thời gian</th><th class="py-2 pr-3 font-medium">Bài</th>
+                        <th class="py-2 pr-3 font-medium text-right">Đúng</th><th class="py-2 pr-3 font-medium text-right">Điểm</th><th class="py-2 font-medium text-right">Làm trong</th>
+                    </tr></thead><tbody>` +
+                    historyCache.map(h => {
+                        const dt = h.finishedAt ? new Date(h.finishedAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+                        const sc = Number(h.score) || 0;
+                        return `<tr class="border-b border-slate-50 hover:bg-[#FFF5F8]/50">
+                            <td class="py-2 pr-3 text-xs text-slate-500 whitespace-nowrap">${esc(dt)}</td>
+                            <td class="py-2 pr-3"><div class="font-medium text-slate-800">${esc(h.title)}</div><div class="text-[11px] text-slate-400">${h.mode === 'mistakes' ? '<i class="fa-solid fa-triangle-exclamation mr-1"></i>Ôn câu sai' : esc([h.subject, h.chapter].filter(Boolean).join(' › '))}</div></td>
+                            <td class="py-2 pr-3 text-right whitespace-nowrap">${h.correct}/${h.total}</td>
+                            <td class="py-2 pr-3 text-right font-bold ${scoreClass(sc)}">${sc.toFixed(2)}</td>
+                            <td class="py-2 text-right text-xs text-slate-500 whitespace-nowrap">${fmtDuration(h.durationSec)}</td>
+                        </tr>`;
+                    }).join('') + `</tbody></table></div>`;
+            }
+            html += `</div>`;
+
+            el.innerHTML = html;
+        }
+
+        async function resetMyProgress() {
+            if (!currentUser) return;
+            if (!confirm('Xóa toàn bộ lịch sử làm bài, thống kê và tiến độ các đề của tài khoản này?\n(Sổ tay câu sai được giữ nguyên.)\n\nKhông thể hoàn tác.')) return;
+            showBusy('Đang đặt lại tiến độ...');
+            try {
+                for (const c of ['history', 'daily', 'progress']) await deleteCollection(c);
+                await window.fb.setDoc(uref(), { totalAnswered: 0, totalCorrect: 0, totalAttempts: 0 }, { merge: true });
+                historyCache = [];
+                dailyCache = {};
+                toast('Đã đặt lại tiến độ.');
+            } catch (e) {
+                alert('Đặt lại thất bại: ' + explainError(e));
+            } finally {
+                hideBusy();
+                renderStats();
+            }
+        }
+
+        // =====================================================================
+        //  SAO LƯU / KHÔI PHỤC KHO ĐỀ (Admin)
         // =====================================================================
         async function exportBackup() {
-            if (!isAdmin) return alert('Bạn không có quyền Admin!');
+            if (!isAdmin) return alert('Tài khoản của bạn không có quyền Admin!');
             try {
                 showBusy('Đang gom dữ liệu để sao lưu...');
                 const out = { version: 2, subjects: [] };
@@ -2347,9 +3348,9 @@
             };
             reader.readAsText(file);
         }
+
         // =====================================================================
         //  SỬA LỖI CÔNG THỨC BỊ GẤP ĐÔI DẤU \  (\\( \\ge \\% ... -> \( \ge \% ...)
-        //  Bọc lại fmt / finishText / plainText nên không phải sửa từng hàm.
         // =====================================================================
         function fixBackslashes(s) {
             return String(s == null ? '' : s)
