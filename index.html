@@ -3364,6 +3364,253 @@
             finishText = function (s) { return origFinish(fixBackslashes(s)); };
             plainText = function (s) { return origPlain(fixBackslashes(s)); };
         })();
+    
+// =====================================================================
+//  DUYỆT TÀI KHOẢN + GIỚI HẠN 2 THIẾT BỊ
+//  DÁN NGUYÊN KHỐI NÀY vào cuối thẻ <script> thứ 2, NGAY TRƯỚC dòng </script>
+//  (sau đoạn "SỬA LỖI CÔNG THỨC BỊ GẤP ĐÔI DẤU \").
+//  Dữ liệu: users/<uid> có thêm  approved, rejected, approvedAt, devices{<deviceId>:{name,addedAt,lastSeen}}
+// =====================================================================
+(function () {
+const MAX_DEVICES = 2;
+let accessState = 'none', accessUnsub = null, usersUnsub = null;
+let registering = false, confirmedDev = false;
+let allUsers = [], usersFilter = 'pending';
+const $ = id => document.getElementById(id);
+const fmtTime = ms => ms ? new Date(ms).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+const isPending = u => u.approved !== true && !u.rejected;
+
+// ---------- Thiết bị ----------
+let memDev = null;
+function devId() {
+  try {
+    let i = localStorage.getItem('vmu_device_id');
+    if (!i) { i = 'd_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('vmu_device_id', i); }
+    return i;
+  } catch (e) { return memDev || (memDev = 'd_' + Math.random().toString(36).slice(2, 12)); }
+}
+function devLabel() {
+  const ua = navigator.userAgent;
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Trình duyệt';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Khác';
+  return br + ' · ' + os;
+}
+async function registerDevice() {
+  const { db, runTransaction } = window.fb, id = devId();
+  return runTransaction(db, async tx => {
+    const ref = uref(), snap = await tx.get(ref), d = snap.data() || {};
+    const devs = d.devices || {};
+    if (devs[id]) return 'ok';
+    if (Object.keys(devs).length >= MAX_DEVICES) return 'full';
+    tx.set(ref, { devices: { [id]: { name: devLabel(), addedAt: Date.now(), lastSeen: Date.now() } } }, { merge: true });
+    return 'added';
+  });
+}
+
+// ---------- Màn hình chặn ----------
+function injectUI() {
+  document.body.insertAdjacentHTML('beforeend',
+    '<div id="access-screen" class="fixed inset-0 z-[85] bg-[#FFF5F8] flex items-center justify-center hidden p-4 overflow-y-auto">' +
+    '<div id="access-body" class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-7 space-y-4 border border-[#FFB6C1]/40 text-center"></div></div>');
+  $('nav-stats').insertAdjacentHTML('afterend',
+    '<button onclick="switchTab(\'users\')" id="nav-users" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#FF4081] transition"><i class="fa-solid fa-users mr-1"></i> Người dùng <span id="badge-pending" class="ml-1 bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>');
+  document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="tab-users" class="hidden space-y-6"></div>');
+}
+function gateHtml(state, msg) {
+  const icon = (c, i) => `<div class="mx-auto w-16 h-16 rounded-full ${c} flex items-center justify-center text-3xl"><i class="fa-solid ${i}"></i></div>`;
+  const who = `<p class="text-xs text-slate-400">${esc(displayNameOf())} · ${esc(currentUser ? currentUser.email || '' : '')}</p>`;
+  const out = '<button onclick="doSignOut()" class="w-full bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 py-2.5 rounded-xl font-medium text-sm"><i class="fa-solid fa-right-from-bracket mr-1"></i> Đăng xuất</button>';
+  if (state === 'checking') return icon('bg-slate-100 text-[#D6336C]', 'fa-spinner fa-spin') + '<p class="text-sm text-slate-500">Đang kiểm tra quyền truy cập...</p>';
+  if (state === 'pending') return icon('bg-amber-50 text-amber-500', 'fa-hourglass-half') + '<h2 class="font-bold text-lg text-slate-900">Tài khoản đang chờ duyệt</h2><p class="text-sm text-slate-500">Admin cần duyệt tài khoản của bạn trước khi sử dụng. Trang sẽ tự mở khi được duyệt, không cần tải lại.</p>' + who + out;
+  if (state === 'rejected') return icon('bg-rose-50 text-rose-500', 'fa-ban') + '<h2 class="font-bold text-lg text-slate-900">Tài khoản không được duyệt</h2><p class="text-sm text-slate-500">Tài khoản này đã bị từ chối hoặc khóa. Vui lòng liên hệ Admin.</p>' + who + out;
+  if (state === 'error') return icon('bg-rose-50 text-rose-500', 'fa-triangle-exclamation') + '<h2 class="font-bold text-lg text-slate-900">Không kiểm tra được quyền truy cập</h2><p class="text-sm text-rose-700 bg-rose-50 rounded-xl p-3 text-left">' + esc(msg || '') + '</p><button onclick="accessRetry()" class="w-full bg-[#D6336C] hover:bg-[#FF4081] text-white py-2.5 rounded-xl font-semibold text-sm">Thử lại</button>' + out;
+  // device_full / removed
+  const devs = (userProfile && userProfile.devices) || {};
+  const list = Object.keys(devs).map(k => `<li class="flex justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"><span class="font-medium text-slate-700">${esc(devs[k].name || 'Thiết bị')}</span><span class="text-slate-400">Dùng gần nhất: ${esc(fmtTime(devs[k].lastSeen))}</span></li>`).join('');
+  if (state === 'removed') return icon('bg-rose-50 text-rose-500', 'fa-link-slash') + '<h2 class="font-bold text-lg text-slate-900">Thiết bị này đã bị gỡ</h2><p class="text-sm text-slate-500">Admin đã gỡ thiết bị này khỏi tài khoản của bạn.</p><button onclick="accessRegisterAgain()" class="w-full bg-[#D6336C] hover:bg-[#FF4081] text-white py-2.5 rounded-xl font-semibold text-sm">Đăng ký lại thiết bị này</button>' + out;
+  return icon('bg-rose-50 text-rose-500', 'fa-mobile-screen-button') + `<h2 class="font-bold text-lg text-slate-900">Đã đủ ${MAX_DEVICES} thiết bị</h2><p class="text-sm text-slate-500">Tài khoản chỉ đăng nhập được trên ${MAX_DEVICES} thiết bị. Hãy liên hệ Admin để gỡ thiết bị cũ rồi bấm "Kiểm tra lại".</p><ul class="text-xs space-y-1.5 text-left">${list}</ul><p class="text-xs text-slate-400">Thiết bị này: ${esc(devLabel())}</p><button onclick="accessRegisterAgain()" class="w-full bg-[#D6336C] hover:bg-[#FF4081] text-white py-2.5 rounded-xl font-semibold text-sm">Kiểm tra lại</button>` + out;
+}
+function showGate(state, msg) { $('access-body').innerHTML = gateHtml(state, msg); $('access-screen').classList.remove('hidden'); }
+function hideGate() { $('access-screen').classList.add('hidden'); }
+
+// ---------- Máy trạng thái truy cập ----------
+function grant() {
+  if (accessState === 'ok') return;
+  accessState = 'ok';
+  hideGate();
+  startRealtimeSync();
+  startUserSync();
+  if (isAdmin) watchUsers();
+  setTimeout(offerLocalImport, 1500);
+}
+function lock(state, msg) {
+  if (accessState === 'ok') {
+    if (examViewActive) switchTab('home');
+    stopUserSync(); stopRealtimeSync(); stopUsersWatch();
+    userMistakes = []; userProgress = {}; historyCache = null; dailyCache = null;
+    updateMistakeBadge();
+  }
+  accessState = state;
+  showGate(state, msg);
+}
+async function evaluate() {
+  if (!currentUser) return;
+  if (isAdmin) { grant(); return; }
+  const p = userProfile;
+  if (!p) return;
+  if (p.approved !== true) return lock(p.rejected ? 'rejected' : 'pending');
+  const id = devId(), devs = p.devices || {};
+  if (devs[id]) {
+    confirmedDev = true;
+    if (Date.now() - (devs[id].lastSeen || 0) > 6 * 3600e3) window.fb.setDoc(uref(), { devices: { [id]: { lastSeen: Date.now() } } }, { merge: true }).catch(logW);
+    return grant();
+  }
+  if (confirmedDev) return lock('removed');
+  if (registering) return;
+  registering = true;
+  try { if ((await registerDevice()) === 'full') lock('device_full'); }
+  catch (e) { lock('error', explainError(e)); }
+  finally { registering = false; }
+}
+function watchAccess() {
+  if (accessUnsub) accessUnsub();
+  const uid = currentUser.uid;
+  accessUnsub = window.fb.onSnapshot(uref(), snap => {
+    if (!currentUser || currentUser.uid !== uid) return;
+    userProfile = snap.exists() ? snap.data() : null;
+    evaluate();
+  }, e => lock('error', explainError(e)));
+}
+window.accessRetry = () => { registering = false; showGate('checking'); watchAccess(); };
+window.accessRegisterAgain = () => { confirmedDev = false; registering = false; showGate('checking'); evaluate(); };
+
+// ---------- Ghi đè luồng đăng nhập ----------
+ensureUserDoc = async function (user) {
+  const { getDoc, setDoc, serverTimestamp } = window.fb;
+  try {
+    const ref = uref(), snap = await getDoc(ref), old = snap.exists() ? snap.data() : null;
+    const data = { email: user.email || '', lastLoginAt: serverTimestamp() };
+    if (!old || !old.displayName) data.displayName = pendingDisplayName || user.displayName || (user.email || 'Học viên').split('@')[0];
+    if (!old || (old.approved === undefined && !old.createdAt)) data.approved = false;   // tài khoản mới: chờ duyệt
+    if (!old) {
+      data.createdAt = serverTimestamp(); data.settings = settings; data.timerMinutes = getTimerMinutes() || 30;
+      data.totalAnswered = 0; data.totalCorrect = 0; data.totalAttempts = 0;
+    }
+    await setDoc(ref, data, { merge: true });
+  } catch (e) { console.warn('Không tạo được hồ sơ người dùng:', e); }
+};
+
+onSignedIn = async function (user) {
+  currentUser = user;
+  accessState = 'checking'; confirmedDev = false; registering = false;
+  hideAuthScreen();
+  updateNavbarState();
+  showGate('checking');
+  await ensureUserDoc(user);
+  await checkAdmin(user);
+  if (!currentUser || currentUser.uid !== user.uid) return;
+  watchAccess();
+};
+
+onSignedOut = function () {
+  if (accessUnsub) { accessUnsub(); accessUnsub = null; }
+  stopUsersWatch(); stopUserSync(); stopRealtimeSync();
+  accessState = 'none'; confirmedDev = false; registering = false; allUsers = [];
+  currentUser = null; userProfile = null; userProgress = {}; userMistakes = [];
+  historyCache = null; dailyCache = null; isAdmin = false; currentExam = null; activeQuestions = [];
+  hideGate();
+  switchTab('home'); updateNavbarState(); updateMistakeBadge(); setSyncStatus('signedout'); showAuthScreen();
+};
+
+const _nav = updateNavbarState;
+updateNavbarState = function () { _nav(); const b = $('nav-users'); if (b) b.classList.toggle('hidden', !isAdmin); };
+
+const _switch = switchTab;
+switchTab = function (tabId) {
+  if (tabId === 'users') {
+    if (!isAdmin) return;
+    _switch('home');
+    $('tab-home').classList.add('hidden');
+    $('tab-users').classList.remove('hidden');
+    ['home', 'mistakes', 'stats'].forEach(t => $('nav-' + t).classList.remove('bg-[#FF4081]'));
+    $('nav-users').classList.add('bg-[#FF4081]');
+    renderUsers();
+    return;
+  }
+  const tu = $('tab-users'); if (tu) tu.classList.add('hidden');
+  const nu = $('nav-users'); if (nu) nu.classList.remove('bg-[#FF4081]');
+  _switch(tabId);
+};
+
+// ---------- Admin: quản lý người dùng ----------
+function watchUsers() {
+  if (usersUnsub || !isAdmin) return;
+  const { db, collection, onSnapshot } = window.fb;
+  usersUnsub = onSnapshot(collection(db, USERS), snap => {
+    allUsers = snap.docs.map(d => ({ ...d.data(), _id: d.id }));
+    const n = allUsers.filter(isPending).length, b = $('badge-pending');
+    b.textContent = n; b.classList.toggle('hidden', !n);
+    if (isTabVisible('users')) renderUsers();
+  }, e => showSyncBanner('Không tải được danh sách người dùng: ' + explainError(e)));
+}
+function stopUsersWatch() { if (usersUnsub) { usersUnsub(); usersUnsub = null; } }
+
+function renderUsers() {
+  const el = $('tab-users');
+  const pend = allUsers.filter(isPending);
+  const list = usersFilter === 'pending' ? pend : usersFilter === 'approved' ? allUsers.filter(u => u.approved === true) : usersFilter === 'rejected' ? allUsers.filter(u => u.rejected && u.approved !== true) : allUsers;
+  list.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  const tab = (k, t) => `<button onclick="setUserFilter('${k}')" class="px-3 py-1.5 rounded-lg text-sm font-medium ${usersFilter === k ? 'bg-[#D6336C] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">${t}</button>`;
+  let h = `<div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+    <div class="flex flex-wrap justify-between items-center gap-3"><div><h2 class="text-2xl font-bold text-slate-900">Quản lý người dùng</h2><p class="text-sm text-slate-500">Duyệt tài khoản mới và gỡ thiết bị cũ (mỗi tài khoản tối đa ${MAX_DEVICES} thiết bị).</p></div>
+    ${pend.length ? `<button onclick="approveAllPending()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium"><i class="fa-solid fa-check-double mr-1"></i> Duyệt tất cả (${pend.length})</button>` : ''}</div>
+    <div class="flex flex-wrap gap-2">${tab('pending', 'Chờ duyệt (' + pend.length + ')')}${tab('approved', 'Đã duyệt')}${tab('rejected', 'Bị từ chối')}${tab('all', 'Tất cả (' + allUsers.length + ')')}</div></div>`;
+  if (!list.length) h += '<div class="bg-white p-8 rounded-2xl text-center text-slate-400">Không có tài khoản nào.</div>';
+  list.forEach(u => {
+    const me = currentUser && u._id === currentUser.uid;
+    const st = u.approved === true ? '<span class="text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 rounded px-1.5">Đã duyệt</span>' : u.rejected ? '<span class="text-[11px] bg-rose-50 text-rose-700 border border-rose-200 rounded px-1.5">Bị từ chối</span>' : '<span class="text-[11px] bg-amber-50 text-amber-700 border border-amber-200 rounded px-1.5">Chờ duyệt</span>';
+    const devs = u.devices || {}, dk = Object.keys(devs);
+    const since = u.createdAt && u.createdAt.toDate ? u.createdAt.toDate().toLocaleDateString('vi-VN') : '—';
+    h += `<div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+      <div class="flex flex-wrap justify-between items-start gap-2">
+        <div class="min-w-0"><div class="font-bold text-slate-900 flex items-center gap-2 flex-wrap">${esc(u.displayName || '(chưa đặt tên)')} ${st}${me ? ' <span class="text-[11px] text-slate-400">(bạn)</span>' : ''}</div>
+        <div class="text-xs text-slate-500">${esc(u.email || '')} · Đăng ký: ${esc(since)}</div></div>
+        <div class="flex gap-2">${u.approved === true ? '' : `<button onclick="approveUser('${u._id}')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">Duyệt</button>`}
+        ${(!me && u.approved !== true && !u.rejected) || (!me && u.approved === true) ? `<button onclick="rejectUser('${u._id}')" class="text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg font-medium">${u.approved === true ? 'Khóa' : 'Từ chối'}</button>` : ''}</div>
+      </div>
+      <div class="text-xs"><div class="text-slate-500 mb-1"><i class="fa-solid fa-mobile-screen mr-1"></i>Thiết bị (${dk.length}/${MAX_DEVICES})</div>
+      ${dk.length ? '<ul class="space-y-1">' + dk.map(k => `<li class="flex flex-wrap justify-between items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5"><span><b class="text-slate-700">${esc(devs[k].name || 'Thiết bị')}</b> <span class="text-slate-400">· thêm ${esc(fmtTime(devs[k].addedAt))} · gần nhất ${esc(fmtTime(devs[k].lastSeen))}</span></span><button onclick="removeUserDevice('${u._id}','${k}')" class="text-rose-600 hover:underline">Gỡ</button></li>`).join('') + '</ul>' : '<span class="text-slate-400">Chưa có thiết bị nào.</span>'}</div></div>`;
+  });
+  el.innerHTML = h;
+}
+window.setUserFilter = k => { usersFilter = k; renderUsers(); };
+async function patchUser(id, data, opts) {
+  try { const { db, doc, setDoc } = window.fb; await setDoc(doc(db, USERS, id), data, opts || { merge: true }); }
+  catch (e) { alert('Thao tác thất bại: ' + explainError(e)); }
+}
+window.approveUser = id => patchUser(id, { approved: true, rejected: false, approvedAt: Date.now(), approvedBy: currentUser.uid });
+window.rejectUser = id => { if (confirm('Từ chối / khóa tài khoản này? Người dùng sẽ bị chặn ngay lập tức.')) patchUser(id, { approved: false, rejected: true }); };
+window.removeUserDevice = (id, did) => {
+  const u = allUsers.find(x => x._id === id); if (!u) return;
+  if (!confirm('Gỡ thiết bị "' + ((u.devices[did] || {}).name || did) + '" khỏi tài khoản này?')) return;
+  const devs = { ...(u.devices || {}) }; delete devs[did];
+  patchUser(id, { devices: devs }, { mergeFields: ['devices'] });
+};
+window.approveAllPending = async () => {
+  const p = allUsers.filter(isPending);
+  if (!p.length || !confirm('Duyệt ' + p.length + ' tài khoản đang chờ?')) return;
+  const { db, doc } = window.fb;
+  try {
+    showBusy('Đang duyệt...');
+    await batchCommit(p.map(u => b => b.set(doc(db, USERS, u._id), { approved: true, rejected: false, approvedAt: Date.now(), approvedBy: currentUser.uid }, { merge: true })));
+    toast('Đã duyệt ' + p.length + ' tài khoản.');
+  } catch (e) { alert('Duyệt thất bại: ' + explainError(e)); } finally { hideBusy(); }
+};
+
+injectUI();
+if (currentUser) { currentUser = currentUser; }   // (giữ nguyên nếu đã đăng nhập trước khi khối này chạy)
+})();
+
     </script>
 </body>
 </html>
