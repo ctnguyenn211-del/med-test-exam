@@ -71,6 +71,16 @@
         window.__fbSettled = true;
         if (typeof window.initAppSession === 'function') window.initAppSession();
     </script>
+    <style>
+        /* Toàn màn hình (F11) khi làm bài: chỉ còn thời gian, câu hỏi và đáp án */
+        body.fs:has(#tab-exam:not(.hidden)) :is(header, footer, #sync-banner, .fs-hide),
+        body.fs #tab-exam .fs-side > :not(.fs-timer),
+        body.fs #tab-exam .fs-timer > :not(#timer-display),
+        body.fs #question-container :is([onclick^="openEditQuestionModal"], [onclick^="deleteCurrentQuestion"]) { display: none !important; }
+        body.fs #tab-exam .fs-layout { display: flex; flex-direction: column; gap: 1rem; max-width: 64rem; margin: 0 auto; }
+        body.fs #tab-exam .fs-timer { padding: 0.75rem; }
+        body.fs #timer-display { cursor: pointer; }
+    </style>
 </head>
 <body class="bg-[#FFF5F8] text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
@@ -194,7 +204,7 @@
 
         <!-- TAB 2: LÀM BÀI THI -->
         <div id="tab-exam" class="hidden space-y-6">
-            <div class="flex items-center justify-between bg-white px-6 py-4 rounded-2xl shadow-sm border border-slate-100 gap-3">
+            <div class="fs-hide flex items-center justify-between bg-white px-6 py-4 rounded-2xl shadow-sm border border-slate-100 gap-3">
                 <button onclick="switchTab('home')" class="text-slate-600 hover:text-[#D6336C] font-medium text-sm flex items-center transition shrink-0">
                     <i class="fa-solid fa-arrow-left mr-2"></i> Quay lại
                 </button>
@@ -202,9 +212,9 @@
                 <span id="exam-badge-subject" class="bg-[#FFF5F8] text-[#D6336C] text-xs font-semibold px-3 py-1 rounded-full border border-[#FFB6C1] shrink-0">Môn học</span>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                <div class="space-y-6 lg:col-span-1">
-                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+            <div class="fs-layout grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <div class="fs-side space-y-6 lg:col-span-1">
+                    <div class="fs-timer bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
                         <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-hourglass-half mr-2 text-[#D6336C]"></i> Đếm ngược giờ</h4>
                         <div id="timer-display" class="text-4xl font-bold text-center font-mono text-slate-800">30:00</div>
                         <div class="flex items-center justify-between gap-2 text-sm">
@@ -246,10 +256,10 @@
 
                 <div class="lg:col-span-3 space-y-6">
                     <div id="question-container" class="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-100 space-y-6"></div>
-                    <div class="flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
+                    <div class="fs-hide flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
                         <button onclick="prevQuestion()" id="btn-prev" title="Phím tắt: ←" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-arrow-left mr-2"></i> Câu trước</button>
                         <button onclick="markUnsure()" class="bg-[#FFF5F8] hover:bg-[#FFB6C1]/30 text-[#D6336C] border border-[#FFB6C1] px-5 py-2.5 rounded-xl font-medium text-sm transition">Phân vân</button>
-                        <button onclick="nextQuestion()" title="Phím tắt: →" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
+                        <button onclick="nextQuestion()" title="Phím tắt: → hoặc Enter" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
                     </div>
                 </div>
             </div>
@@ -2560,10 +2570,22 @@
 
         function nextQuestion() { if (currentQuestionIndex < activeQuestions.length - 1) { currentQuestionIndex++; renderQuestion(); renderPalette(); markDirty(); } }
         function prevQuestion() { if (currentQuestionIndex > 0) { currentQuestionIndex--; renderQuestion(); renderPalette(); markDirty(); } }
-        // Phím tắt: mũi tên trái / phải để chuyển câu, 1-4 để chọn đáp án A-D
+        // Nhận biết toàn màn hình (F11) để bật giao diện tập trung
+        const fsQuery = window.matchMedia('(display-mode: fullscreen)');
+        function updateFullscreenMode() {
+            const full = fsQuery.matches || (window.innerWidth >= screen.width && window.innerHeight >= screen.height);
+            document.body.classList.toggle('fs', full);
+        }
+        fsQuery.addEventListener('change', updateFullscreenMode);
+        window.addEventListener('resize', updateFullscreenMode);
+        updateFullscreenMode();
+        // Nút giờ bị ẩn khi toàn màn hình: bấm vào đồng hồ để bắt đầu / tạm dừng
+        document.getElementById('timer-display').addEventListener('click', () => { if (document.body.classList.contains('fs')) timerToggle(); });
+
+        // Phím tắt: mũi tên trái / phải để chuyển câu, Enter qua câu, 1-4 để chọn đáp án A-D
         document.addEventListener('keydown', e => {
             const opt = ['1', '2', '3', '4'].indexOf(e.key);
-            if (opt < 0 && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            if (opt < 0 && !['ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
             if (!examViewActive || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
             // Đang gõ chữ / nhập số, hoặc đang mở hộp thoại thì không chuyển câu
             const t = e.target;
