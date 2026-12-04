@@ -2560,16 +2560,21 @@
 
         function nextQuestion() { if (currentQuestionIndex < activeQuestions.length - 1) { currentQuestionIndex++; renderQuestion(); renderPalette(); markDirty(); } }
         function prevQuestion() { if (currentQuestionIndex > 0) { currentQuestionIndex--; renderQuestion(); renderPalette(); markDirty(); } }
-        // Phím tắt: mũi tên trái / phải để chuyển câu
+        // Phím tắt: mũi tên trái / phải để chuyển câu, 1-4 để chọn đáp án A-D
         document.addEventListener('keydown', e => {
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            const opt = ['1', '2', '3', '4'].indexOf(e.key);
+            if (opt < 0 && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
             if (!examViewActive || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
             // Đang gõ chữ / nhập số, hoặc đang mở hộp thoại thì không chuyển câu
             const t = e.target;
             if (t && (t.isContentEditable || (t.matches && t.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')))) return;
             if (document.querySelector('[id^="modal-"].fixed:not(.hidden), #auth-screen:not(.hidden), #access-screen:not(.hidden), #busy-overlay:not(.hidden)')) return;
             e.preventDefault();
-            if (e.key === 'ArrowLeft') prevQuestion(); else nextQuestion();
+            if (opt >= 0) {
+                const q = activeQuestions[currentQuestionIndex];
+                // Giữ phím không chọn liên tiếp nhiều câu
+                if (!e.repeat && q && opt < q.options.length) selectAnswer(opt);
+            } else if (e.key === 'ArrowLeft') prevQuestion(); else nextQuestion();
         });
 
         function goToQuestion(idx) { currentQuestionIndex = idx; renderQuestion(); renderPalette(); markDirty(); }
