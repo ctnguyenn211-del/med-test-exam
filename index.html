@@ -258,7 +258,7 @@
         <!-- TAB 3: ÔN TẬP CÂU SAI -->
         <div id="tab-mistakes" class="hidden space-y-6">
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap justify-between items-center gap-3">
-                <div><h2 class="text-2xl font-bold text-slate-900">Sổ Tay Ôn Tập Câu Sai</h2><p class="text-sm text-slate-500">Lưu trong tài khoản của bạn, đồng bộ trên mọi thiết bị, gộp theo môn / chương / bài.</p></div>
+                <div><h2 class="text-2xl font-bold text-slate-900">Sổ Tay Ôn Tập Câu Sai</h2><p class="text-sm text-slate-500">Lưu trong tài khoản của bạn, đồng bộ trên mọi thiết bị, gộp theo môn / chương / bài. Làm đúng lại câu nào, câu đó tự được xóa.</p></div>
                 <div class="flex flex-wrap gap-2">
                     <button onclick="startMistakeReview()" id="btn-review-mistakes" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition shadow-sm flex items-center"><i class="fa-solid fa-rotate-right mr-2"></i> Luyện lại tất cả</button>
                     <button onclick="exportMistakes()" id="btn-export-mistakes" class="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-file-excel mr-2"></i> Xuất câu sai (Excel)</button>
@@ -2524,12 +2524,17 @@
             setDoc(uref('mistakes', id), data, { merge: true }).catch(e => toast('Không lưu được câu sai: ' + explainError(e), 'error'));
         }
 
+        // Làm đúng lại câu từng sai -> tự xóa khỏi sổ câu sai
         function markMistakeRight(q) {
             if (!currentUser || !fbReady()) return;
             const id = q._id || mistakeId(q.questionText);
-            if (!userMistakes.some(m => m._id === id)) return;
-            const { setDoc, increment } = window.fb;
-            setDoc(uref('mistakes', id), { rightCount: increment(1), lastRightAt: new Date().toISOString() }, { merge: true }).catch(logW);
+            const m = userMistakes.find(x => x._id === id);
+            if (!m) return;
+            // Hai câu có thể trùng nội dung câu hỏi nhưng khác đáp án: chỉ xóa khi đáp án đúng cũng khớp
+            const answerOf = x => stripTokens(optText((x.options || [])[x.correctAnswer])).trim();
+            if (answerOf(m) !== answerOf(q)) return;
+            window.fb.deleteDoc(uref('mistakes', id)).catch(e => toast('Không xóa được câu sai: ' + explainError(e), 'error'));
+            if (revealed()) toast('Đã làm đúng, câu này được xóa khỏi sổ câu sai.');
         }
 
         function selectAnswer(optIdx) {
@@ -2695,6 +2700,13 @@
                 const r = currentExamRef;
                 startExam(r.sId, r.cId, r.eId, true);
             } else if (currentExam) {
+                // Ôn câu sai: làm lại chỉ gồm những câu còn trong sổ
+                const left = currentExam.questions.filter(q => userMistakes.some(m => m._id === q._id));
+                if (!left.length) {
+                    toast('Bạn đã làm đúng hết các câu trong lượt ôn này.');
+                    return switchTab('mistakes');
+                }
+                currentExam.questions = left;
                 resetExamRuntime();
                 activeStart();
                 activeQuestions = buildActiveQuestions(currentExam.questions);
