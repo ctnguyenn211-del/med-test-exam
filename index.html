@@ -3651,7 +3651,7 @@ function renderUsers() {
         ${(!me && u.approved !== true && !u.rejected) || (!me && u.approved === true) ? `<button onclick="rejectUser('${u._id}')" class="text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg font-medium">${u.approved === true ? 'Khóa' : 'Từ chối'}</button>` : ''}</div>
       </div>
       <div class="text-xs"><div class="text-slate-500 mb-1"><i class="fa-solid fa-mobile-screen mr-1"></i>Thiết bị (${dk.length}/${MAX_DEVICES})</div>
-      ${dk.length ? '<ul class="space-y-1">' + dk.map(k => `<li class="flex flex-wrap justify-between items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5"><span><b class="text-slate-700">${esc(devs[k].name || 'Thiết bị')}</b> <span class="text-slate-400">· thêm ${esc(fmtTime(devs[k].addedAt))} · gần nhất ${esc(fmtTime(devs[k].lastSeen))}</span></span><button onclick="removeUserDevice('${u._id}','${k}')" class="text-rose-600 hover:underline">Gỡ</button></li>`).join('') + '</ul>' : '<span class="text-slate-400">Chưa có thiết bị nào.</span>'}</div></div>`;
+      ${dk.length ? '<ul class="space-y-1">' + dk.map(k => `<li class="flex flex-wrap justify-between items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5"><span><b class="text-slate-700">${esc(devs[k].name || 'Thiết bị')}</b> <span class="text-slate-400">· thêm ${esc(fmtTime(devs[k].addedAt))} · gần nhất ${esc(fmtTime(devs[k].lastSeen))}</span></span><button data-dev="${esc(k)}" onclick="removeUserDevice('${u._id}', this.dataset.dev)" class="text-rose-600 hover:underline">Gỡ</button></li>`).join('') + '</ul>' : '<span class="text-slate-400">Chưa có thiết bị nào.</span>'}</div></div>`;
   });
   el.innerHTML = h;
 }
