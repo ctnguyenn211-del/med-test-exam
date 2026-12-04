@@ -282,7 +282,7 @@
                 <div><h2 class="text-2xl font-bold text-slate-900">Sổ Tay Ôn Tập Câu Sai</h2><p class="text-sm text-slate-500">Lưu trong tài khoản của bạn, đồng bộ trên mọi thiết bị, gộp theo môn / chương / bài. Làm đúng lại câu nào, câu đó tự được xóa.</p></div>
                 <div class="flex flex-wrap gap-2">
                     <button onclick="startMistakeReview()" id="btn-review-mistakes" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition shadow-sm flex items-center"><i class="fa-solid fa-rotate-right mr-2"></i> Luyện lại tất cả</button>
-                    <button onclick="exportMistakes()" id="btn-export-mistakes" class="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-file-excel mr-2"></i> Xuất câu sai (Excel)</button>
+                    <button onclick="exportMistakes()" id="btn-export-mistakes" class="hidden bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-file-excel mr-2"></i> Xuất câu sai (Excel)</button>
                     <button onclick="deleteAllMistakes()" id="btn-delete-all-mistakes" class="bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-trash mr-2"></i> Xóa toàn bộ câu sai</button>
                 </div>
             </div>
@@ -804,6 +804,8 @@
         }
 
         function updateNavbarState() {
+            // Xuất câu sai (Excel): chỉ Admin
+            document.getElementById('btn-export-mistakes').classList.toggle('hidden', !isAdmin);
             const name = displayNameOf();
             document.getElementById('nav-username').textContent = name;
             document.getElementById('user-avatar').textContent = currentUser ? (name.trim()[0] || '?').toUpperCase() : '?';
@@ -2990,7 +2992,7 @@
             }
             btnReview.classList.remove('hidden');
             btnDelAll.classList.remove('hidden');
-            btnExport.classList.remove('hidden');
+            btnExport.classList.toggle('hidden', !isAdmin);
 
             mistakeGroups = buildMistakeGroups();
             let html = `<div class="flex flex-wrap gap-2">
@@ -3080,6 +3082,7 @@
         function csvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
 
         function exportMistakes() {
+            if (!isAdmin) return alert('Chỉ Admin được xuất câu sai.');
             if (userMistakes.length === 0) return alert('Chưa có câu sai nào để xuất.');
             const rows = [['STT', 'Chủ đề', 'Phần', 'Tên bài', 'Câu hỏi', 'Đáp án đã chọn', 'Đáp án đúng', 'Số lần sai', 'Số lần đúng lại']];
             let n = 0;
