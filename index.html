@@ -247,9 +247,9 @@
                 <div class="lg:col-span-3 space-y-6">
                     <div id="question-container" class="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-100 space-y-6"></div>
                     <div class="flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
-                        <button onclick="prevQuestion()" id="btn-prev" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-arrow-left mr-2"></i> Câu trước</button>
+                        <button onclick="prevQuestion()" id="btn-prev" title="Phím tắt: ←" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-arrow-left mr-2"></i> Câu trước</button>
                         <button onclick="markUnsure()" class="bg-[#FFF5F8] hover:bg-[#FFB6C1]/30 text-[#D6336C] border border-[#FFB6C1] px-5 py-2.5 rounded-xl font-medium text-sm transition">Phân vân</button>
-                        <button onclick="nextQuestion()" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
+                        <button onclick="nextQuestion()" title="Phím tắt: →" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
                     </div>
                 </div>
             </div>
@@ -2560,6 +2560,18 @@
 
         function nextQuestion() { if (currentQuestionIndex < activeQuestions.length - 1) { currentQuestionIndex++; renderQuestion(); renderPalette(); markDirty(); } }
         function prevQuestion() { if (currentQuestionIndex > 0) { currentQuestionIndex--; renderQuestion(); renderPalette(); markDirty(); } }
+        // Phím tắt: mũi tên trái / phải để chuyển câu
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            if (!examViewActive || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+            // Đang gõ chữ / nhập số, hoặc đang mở hộp thoại thì không chuyển câu
+            const t = e.target;
+            if (t && (t.isContentEditable || (t.matches && t.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')))) return;
+            if (document.querySelector('[id^="modal-"].fixed:not(.hidden), #auth-screen:not(.hidden), #access-screen:not(.hidden), #busy-overlay:not(.hidden)')) return;
+            e.preventDefault();
+            if (e.key === 'ArrowLeft') prevQuestion(); else nextQuestion();
+        });
+
         function goToQuestion(idx) { currentQuestionIndex = idx; renderQuestion(); renderPalette(); markDirty(); }
         function markUnsure() { unsureQuestions[currentQuestionIndex] = !unsureQuestions[currentQuestionIndex]; if (!unsureQuestions[currentQuestionIndex]) delete unsureQuestions[currentQuestionIndex]; renderQuestion(); renderPalette(); markDirty(); }
 
