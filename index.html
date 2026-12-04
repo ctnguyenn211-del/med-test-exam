@@ -1122,6 +1122,7 @@
                         setSyncStatus(snap.metadata.fromCache ? 'cache' : 'ok');
                         if (isTabVisible('home')) renderHome();
                         if (isTabVisible('stats')) renderStats();
+                        if (isTabVisible('mistakes')) syncAllMistakes().catch(logW);
                     } else if (snap.metadata.fromCache) {
                         setSyncStatus('cache');
                     } else {
@@ -1169,6 +1170,7 @@
         // =====================================================================
         function startUserSync() {
             stopUserSync();
+            Object.keys(syncedExamRevs).forEach(k => delete syncedExamRevs[k]);
             const { onSnapshot } = window.fb;
             const uid = currentUser.uid;
             const mine = () => currentUser && currentUser.uid === uid;
@@ -2249,6 +2251,7 @@
                 return alert('Không tải được đề: ' + explainError(e));
             }
             hideBusy();
+            syncMistakesWithExam(loc, copy).catch(logW);
 
             if (examViewActive) switchTab('home');   // lưu bài đang làm (nếu có) trước khi đổi đề
 
@@ -2400,6 +2403,10 @@
                 const target = questions.find(item => item.id === q.id);
                 if (!target) throw new Error('Không tìm thấy câu hỏi này trong đề (đề có thể vừa được cập nhật từ máy khác). Hãy thoát ra và vào lại đề.');
 
+                // Ghi lại bản cũ để sổ câu sai của mọi người tìm được câu sau khi sửa
+                const before = { id: mistakeId(target.questionText), ans: answerKey(target) };
+                target.history = (target.history || []).filter(h => h.id !== before.id || h.ans !== before.ans).concat(before).slice(-10);
+
                 target.questionText = text;
                 target.options = storedOptions;
                 target.correctAnswer = storedCorrect;
@@ -2423,6 +2430,7 @@
                     ? currentExam.questions[q._src]
                     : currentExam.questions.find(item => item.id === q.id);
                 if (srcQ) {
+                    srcQ.history = target.history;
                     srcQ.questionText = text;
                     srcQ.options = storedOptions.slice();
                     srcQ.correctAnswer = storedCorrect;
@@ -2440,6 +2448,8 @@
                 updateStats();
                 markDirty();
                 toast('Đã cập nhật câu hỏi thành công!');
+                syncedExamRevs[eId] = rev;
+                syncMistakesWithExam(findExam(sId, cId, eId), questions).catch(err => { delete syncedExamRevs[eId]; toast('Chưa đồng bộ được sổ câu sai: ' + explainError(err), 'error'); });
             } catch (e) {
                 alert('Lưu câu hỏi thất bại: ' + explainError(e));
             } finally {
@@ -2530,7 +2540,7 @@
             let src = { srcSubject: q.srcSubject || '', srcChapter: q.srcChapter || '', srcExam: q.srcExam || '' };
             if (examMode === 'exam' && currentExamRef) {
                 const loc = findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId);
-                if (loc) src = { srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title };
+                if (loc) src = { srcExamId: loc.e.id, srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title };
             }
             const now = new Date().toISOString();
             const data = JSON.parse(JSON.stringify({
@@ -2545,6 +2555,69 @@
             if (!exists) data.dateAdded = now;
             data.wrongCount = increment(1);
             setDoc(uref('mistakes', id), data, { merge: true }).catch(e => toast('Không lưu được câu sai: ' + explainError(e), 'error'));
+        }
+
+        // =====================================================================
+        //  ĐỒNG BỘ CÂU HỎI ĐÃ SỬA -> SỔ CÂU SAI
+        // =====================================================================
+        const syncedExamRevs = {};
+        function answerKey(x) { return stripTokens(optText((x.options || [])[x.correctAnswer])).trim(); }
+        function contentKey(x) {
+            return JSON.stringify([x.questionText, answerKey(x), (x.options || []).map(optText).sort(), x.explanation || '']);
+        }
+
+        // Tìm câu trong đề ứng với 1 câu sai (kể cả khi nội dung câu hỏi đã bị sửa)
+        function findEditedQuestion(m, questions) {
+            const only = list => list.length === 1 ? list[0] : null;
+            const same = questions.filter(q => mistakeId(q.questionText) === m._id);
+            const exact = same.filter(q => answerKey(q) === answerKey(m));
+            if (exact.length) return only(exact);
+            const edited = questions.filter(q => (q.history || []).some(h => h.id === m._id && h.ans === answerKey(m)));
+            return edited.length ? only(edited) : only(same);
+        }
+
+        async function syncMistakesWithExam(loc, questions) {
+            if (!currentUser || !fbReady() || !loc) return;
+            const inExam = m => m.srcExamId ? m.srcExamId === loc.e.id
+                : (m.srcExam === loc.e.title && m.srcSubject === loc.s.name && m.srcChapter === loc.c.chapterName);
+            const merged = {};   // id mới -> dữ liệu (gộp nếu nhiều bản cũ cùng trỏ về 1 câu)
+            const stale = [];
+            userMistakes.filter(inExam).forEach(m => {
+                const q = findEditedQuestion(m, questions);
+                if (!q) return;
+                const id = mistakeId(q.questionText);
+                if (id === m._id && contentKey(m) === contentKey(q)) return;
+                const prev = merged[id] || (id !== m._id && userMistakes.find(x => x._id === id)) || null;
+                const data = { ...m };
+                delete data._id;
+                Object.assign(data, {
+                    questionText: q.questionText, options: q.options, correctAnswer: q.correctAnswer,
+                    explanation: q.explanation || '', srcExamId: loc.e.id,
+                    srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title
+                });
+                if (prev) {
+                    data.wrongCount = (Number(prev.wrongCount) || 1) + (Number(m.wrongCount) || 1);
+                    data.dateAdded = [prev.dateAdded, m.dateAdded].filter(Boolean).sort()[0] || '';
+                }
+                merged[id] = JSON.parse(JSON.stringify(data));
+                if (id !== m._id) stale.push(m._id);
+            });
+            const ops = Object.keys(merged).map(id => b => b.set(uref('mistakes', id), merged[id]))
+                .concat(stale.filter(id => !merged[id]).map(id => b => b.delete(uref('mistakes', id))));
+            if (ops.length) await batchCommit(ops);
+        }
+
+        // Đối chiếu cả sổ câu sai với đề hiện tại (đề do Admin sửa từ tài khoản / máy khác)
+        async function syncAllMistakes() {
+            for (const s of appData.subjects) for (const c of s.chapters) for (const e of c.exams) {
+                const has = userMistakes.some(m => m.srcExamId ? m.srcExamId === e.id
+                    : (m.srcExam === e.title && m.srcSubject === s.name && m.srcChapter === c.chapterName));
+                const rev = e.rev || 0;
+                if (!has || syncedExamRevs[e.id] === rev) continue;
+                syncedExamRevs[e.id] = rev;
+                try { await syncMistakesWithExam({ s, c, e }, await getExamQuestions(e)); }
+                catch (err) { delete syncedExamRevs[e.id]; logW(err); }
+            }
         }
 
         // Làm đúng lại câu từng sai -> tự xóa khỏi sổ câu sai
@@ -2978,6 +3051,7 @@
         }
 
         function renderMistakes() {
+            syncAllMistakes().catch(logW);
             const container = document.getElementById('mistakes-container');
             const btnReview = document.getElementById('btn-review-mistakes');
             const btnDelAll = document.getElementById('btn-delete-all-mistakes');
