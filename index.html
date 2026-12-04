@@ -1089,7 +1089,7 @@
             const { db, doc, onSnapshot } = window.fb;
             setSyncStatus('connecting');
             try {
-                metaUnsub = onSnapshot(doc(db, COL, META_DOC_ID), (snap) => {
+                metaUnsub = onSnapshot(doc(db, COL, META_DOC_ID), { includeMetadataChanges: true }, (snap) => {
                     if (snap.exists()) {
                         stopLegacyListener();
                         legacyMode = false;
@@ -1117,7 +1117,7 @@
         function startLegacyListener() {
             if (legacyUnsub) return;
             const { db, doc, onSnapshot } = window.fb;
-            legacyUnsub = onSnapshot(doc(db, COL, LEGACY_DOC_ID), (snap) => {
+            legacyUnsub = onSnapshot(doc(db, COL, LEGACY_DOC_ID), { includeMetadataChanges: true }, (snap) => {
                 if (snap.exists()) {
                     legacyMode = true;
                     appData = normalizeLegacy(snap.data());
