@@ -274,7 +274,7 @@
                     <div class="fs-hide flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
                         <button onclick="prevQuestion()" id="btn-prev" title="Phím tắt: ←" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-arrow-left mr-2"></i> Câu trước</button>
                         <button onclick="markUnsure()" class="bg-[#FFF5F8] hover:bg-[#FFB6C1]/30 text-[#D6336C] border border-[#FFB6C1] px-5 py-2.5 rounded-xl font-medium text-sm transition">Phân vân</button>
-                        <button onclick="nextQuestion()" title="Phím tắt: → hoặc Enter" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
+                        <button onclick="nextOrFinish()" title="Phím tắt: → hoặc Enter" id="btn-next" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
                     </div>
                 </div>
             </div>
@@ -318,6 +318,19 @@
                 <button onclick="closeResultModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">Xem lại</button>
                 <button onclick="restartExam()" class="px-3 py-2 rounded-xl bg-[#D6336C] hover:bg-[#FF4081] text-white font-medium">Làm lại</button>
                 <button onclick="closeResultModal(); switchTab('home')" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium">Trang chủ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- NHẮC CÂU CHƯA LÀM -->
+    <div id="modal-unfinished" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <h3 id="unfinished-title" class="text-lg font-bold text-slate-900"></h3>
+            <p class="text-sm text-slate-600">Bấm vào số câu để làm tiếp. Nếu nộp luôn, câu chưa làm tính là sai.</p>
+            <div id="unfinished-list" class="flex flex-wrap gap-2 max-h-[40vh] overflow-y-auto"></div>
+            <div class="flex flex-wrap justify-end gap-2 pt-2 border-t text-sm">
+                <button id="unfinished-submit" onclick="submitUnfinished()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium">Vẫn nộp bài</button>
+                <button id="unfinished-continue" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2 rounded-xl font-medium">Làm câu chưa làm</button>
             </div>
         </div>
     </div>
@@ -2349,6 +2362,7 @@
                 `;
             }
             container.innerHTML = html;
+            updateNextButton();
         }
 
         // =====================================================================
@@ -2708,7 +2722,9 @@
                 const q = activeQuestions[currentQuestionIndex];
                 // Giữ phím không chọn liên tiếp nhiều câu
                 if (!e.repeat && q && opt < q.options.length) selectAnswer(opt);
-            } else if (e.key === 'ArrowLeft') prevQuestion(); else nextQuestion();
+            } else if (e.key === 'ArrowLeft') prevQuestion();
+            else if (e.key === 'Enter' && isLastQuestion()) { if (!e.repeat && !examSubmitted) nextOrFinish(); }
+            else nextQuestion();
         });
 
         function goToQuestion(idx) { currentQuestionIndex = idx; renderQuestion(); renderPalette(); markDirty(); }
@@ -2752,6 +2768,7 @@
         //  NỘP BÀI -> lịch sử + tiến độ
         // =====================================================================
         function updateSubmitButton() {
+            updateNextButton();
             const btn = document.getElementById('btn-submit-exam');
             if (examSubmitted) {
                 btn.innerHTML = '<i class="fa-solid fa-rotate-right mr-1"></i> Làm lại đề';
@@ -2766,16 +2783,46 @@
             else submitExam(false);
         }
 
-        function submitExam(auto) {
+        // Nút bên phải: ở câu cuối là "Nộp bài", nộp rồi thì "Về trang chủ"
+        function isLastQuestion() { return currentQuestionIndex >= activeQuestions.length - 1; }
+        function updateNextButton() {
+            const btn = document.getElementById('btn-next');
+            if (!btn.dataset.html) btn.dataset.html = btn.innerHTML;
+            btn.innerHTML = !isLastQuestion() ? btn.dataset.html
+                : examSubmitted ? 'Về trang chủ <i class="fa-solid fa-house ml-2"></i>'
+                : 'Nộp bài <i class="fa-solid fa-paper-plane ml-2"></i>';
+            btn.title = !isLastQuestion() ? 'Phím tắt: → hoặc Enter' : 'Phím tắt: Enter';
+            btn.disabled = false;
+            btn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+        function nextOrFinish() {
+            if (!isLastQuestion()) return nextQuestion();
+            if (examSubmitted) return switchTab('home');
+            const missing = activeQuestions.map((q, i) => i).filter(i => userAnswers[i] === undefined);
+            if (!missing.length) return submitExam(false);
+            document.getElementById('unfinished-title').textContent = 'Bạn còn ' + missing.length + ' câu chưa làm';
+            document.getElementById('unfinished-list').innerHTML = missing.map(i =>
+                `<button onclick="goToUnfinished(${i})" class="min-w-[2.75rem] px-2 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-sm font-semibold">${i + 1}</button>`).join('');
+            document.getElementById('unfinished-continue').onclick = () => goToUnfinished(missing[0]);
+            // Chưa làm câu nào thì không có gì để nộp
+            document.getElementById('unfinished-submit').classList.toggle('hidden', missing.length === activeQuestions.length);
+            document.getElementById('modal-unfinished').classList.remove('hidden');
+        }
+        function closeUnfinished() { document.getElementById('modal-unfinished').classList.add('hidden'); }
+        function goToUnfinished(i) { closeUnfinished(); goToQuestion(i); }
+        function submitUnfinished() { closeUnfinished(); submitExam(false, true); }
+
+        function submitExam(auto, confirmed) {
             if (!currentExam || examSubmitted || !activeQuestions.length) return;
             const total = activeQuestions.length;
             const answered = Object.keys(userAnswers).length;
             const correct = countCorrect();
             if (!auto) {
                 if (answered === 0) return alert('Bạn chưa làm câu nào.');
-                if (answered < total && !confirm('Bạn mới làm ' + answered + '/' + total + ' câu. Các câu chưa làm tính là sai. Nộp bài?')) return;
+                if (!confirmed && answered < total && !confirm('Bạn mới làm ' + answered + '/' + total + ' câu. Các câu chưa làm tính là sai. Nộp bài?')) return;
             }
 
+            closeUnfinished();
             timerPause();
             const durationSec = Math.round(activeTotal() / 1000);
             const score = Math.round(correct / total * 1000) / 100;
