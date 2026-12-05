@@ -1459,6 +1459,7 @@
                                 ${sTotal ? `<div class="hidden sm:flex items-center gap-2 text-xs text-slate-500" title="Số bài bạn đã nộp ít nhất 1 lần">
                                     <div class="w-24 h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-emerald-500" style="width:${sPct}%"></div></div>${sDone}/${sTotal} bài
                                 </div>` : ''}
+                                ${isAdmin ? `<button onclick="openRenameModal('subject', '${sId}')" class="text-slate-400 hover:text-blue-600 p-1 text-sm transition" title="Sửa tên môn"><i class="fa-solid fa-pen"></i></button>` : ''}
                                 ${isAdmin ? `<button onclick="deleteSubject('${sId}')" class="text-slate-400 hover:text-[#D6336C] p-1 text-sm transition" title="Xóa môn"><i class="fa-solid fa-trash"></i></button>` : ''}
                             </div>
                         </div>
@@ -1553,11 +1554,14 @@
         function openRenameModal(type, sId, cId, eId) {
             const s = appData.subjects.find(x => x.id === sId);
             const c = s ? s.chapters.find(x => x.id === cId) : null;
-            if (!c) return;
+            if (!s || (type !== 'subject' && !c)) return;
             const titleEl = document.getElementById('rename-modal-title');
             const inputEl = document.getElementById('input-rename-val');
 
-            if (type === 'chapter') {
+            if (type === 'subject') {
+                titleEl.innerText = "Sửa tên Môn học";
+                inputEl.value = s.name;
+            } else if (type === 'chapter') {
                 titleEl.innerText = "Sửa tên Chương";
                 inputEl.value = c.chapterName;
             } else {
@@ -1585,9 +1589,11 @@
             const { type, sId, cId, eId } = renameTarget;
             try {
                 showBusy('Đang lưu...');
+                let oldSubject = null;
                 await mutateMeta(d => {
                     const s = d.subjects.find(x => x.id === sId);
                     if (!s) throw new Error('Môn học không còn tồn tại (có thể đã bị xóa từ máy khác).');
+                    if (type === 'subject') { oldSubject = s.name; s.name = newVal; return; }
                     const c = s.chapters.find(x => x.id === cId);
                     if (!c) throw new Error('Chương không còn tồn tại (có thể đã bị xóa từ máy khác).');
                     if (type === 'chapter') {
@@ -1598,6 +1604,12 @@
                         e.title = newVal;
                     }
                 });
+                // Đổi tên môn trong sổ câu sai của mình để không bị tách thành 2 nhóm
+                if (oldSubject !== null && oldSubject !== newVal) {
+                    const ops = userMistakes.filter(m => m.srcSubject === oldSubject)
+                        .map(m => b => b.set(uref('mistakes', m._id), { srcSubject: newVal }, { merge: true }));
+                    if (ops.length) batchCommit(ops).catch(e => toast('Chưa cập nhật được sổ câu sai: ' + explainError(e), 'error'));
+                }
                 closeRenameModal();
             } catch (e) {
                 alert('Lưu thất bại: ' + explainError(e));
@@ -2605,7 +2617,8 @@
                 const q = findEditedQuestion(m, questions);
                 if (!q) return;
                 const id = mistakeId(q.questionText);
-                if (id === m._id && contentKey(m) === contentKey(q)) return;
+                const renamed = m.srcExamId && (m.srcSubject !== loc.s.name || m.srcChapter !== loc.c.chapterName || m.srcExam !== loc.e.title);
+                if (id === m._id && !renamed && contentKey(m) === contentKey(q)) return;
                 const prev = merged[id] || (id !== m._id && userMistakes.find(x => x._id === id)) || null;
                 const data = { ...m };
                 delete data._id;
