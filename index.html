@@ -314,6 +314,7 @@
     <div id="modal-result" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
         <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
             <div id="result-body"></div>
+            <button id="btn-redo-wrong" onclick="redoWrong()" class="hidden w-full px-3 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-sm"></button>
             <div class="grid grid-cols-3 gap-2 pt-2 text-sm">
                 <button onclick="closeResultModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">Xem lại</button>
                 <button onclick="restartExam()" class="px-3 py-2 rounded-xl bg-[#D6336C] hover:bg-[#FF4081] text-white font-medium">Làm lại</button>
@@ -2888,6 +2889,10 @@
                 </div>
                 <p class="text-xs text-slate-400 mt-3"><i class="fa-regular fa-clock mr-1"></i>Thời gian làm: ${fmtDuration(r.durationSec)}</p>
             `;
+            const wrongCount = r.answered - r.correct;
+            const redo = document.getElementById('btn-redo-wrong');
+            redo.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Làm lại câu sai (' + wrongCount + ')';
+            redo.classList.toggle('hidden', wrongCount <= 0);
             document.getElementById('modal-result').classList.remove('hidden');
         }
         function closeResultModal() { document.getElementById('modal-result').classList.add('hidden'); }
@@ -3268,6 +3273,37 @@
             hideBusy();
         }
 
+        // Làm lại riêng những câu vừa trả lời sai trong lượt này
+        function redoWrong() {
+            if (!currentExam || !examSubmitted) return;
+            const loc = examMode === 'exam' && currentExamRef ? findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId) : null;
+            const list = activeQuestions
+                .filter((q, i) => userAnswers[i] !== undefined && userAnswers[i] !== q.correctAnswer)
+                .map(q => {
+                    const src = JSON.parse(JSON.stringify(currentExam.questions[q._src]));
+                    src._id = src._id || mistakeId(src.questionText);
+                    if (loc) Object.assign(src, { srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title });
+                    return src;
+                });
+            if (!list.length) return;
+            closeResultModal();
+            const title = 'Làm lại câu sai: ' + currentExam.title.replace(/^Làm lại câu sai: /, '');
+            openReview(title, list);
+        }
+
+        function openReview(title, list) {
+            examMode = 'mistakes';
+            currentExamRef = null;
+            currentExam = { title: title, questions: JSON.parse(JSON.stringify(list)) };
+            document.getElementById('exam-title-header').innerText = currentExam.title;
+            document.getElementById('exam-badge-subject').innerText = "Sổ tay câu sai";
+            resetExamRuntime();
+            activeQuestions = buildActiveQuestions(currentExam.questions);
+            timerReset();
+            switchTab('exam');
+            renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+        }
+
         function startMistakeReview(gi, ei) {
             if (userMistakes.length === 0) return;
             let list = userMistakes;
@@ -3279,16 +3315,7 @@
                 list = idxs.map(i => userMistakes[i]);
                 title = "Ôn câu sai: " + (hasExam ? g.exams[ei].title : (g.chapter || g.subject));
             }
-            examMode = 'mistakes';
-            currentExamRef = null;
-            currentExam = { title: title, questions: JSON.parse(JSON.stringify(list)) };
-            document.getElementById('exam-title-header').innerText = currentExam.title;
-            document.getElementById('exam-badge-subject').innerText = "Sổ tay câu sai";
-            resetExamRuntime();
-            activeQuestions = buildActiveQuestions(currentExam.questions);
-            timerReset();
-            switchTab('exam');
-            renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+            openReview(title, list);
         }
 
         // =====================================================================
