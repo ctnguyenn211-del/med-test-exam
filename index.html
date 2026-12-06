@@ -212,6 +212,9 @@
                     <h2 class="text-2xl font-bold text-slate-900">Danh Sách Môn Học & Đề Thi</h2>
                     <p class="text-sm text-slate-500">Lựa chọn bài học để bắt đầu ôn tập. Tiến độ của bạn được lưu theo tài khoản.</p>
                 </div>
+                <button onclick="openCustomTest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition shadow-sm flex items-center">
+                    <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> Tạo Bài Kiểm Tra
+                </button>
                 <div id="admin-action-buttons" class="flex flex-wrap gap-2 hidden">
                     <button onclick="openSubjectModal()" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-4 py-2 rounded-xl text-sm font-medium transition shadow-sm flex items-center">
                         <i class="fa-solid fa-plus mr-2"></i> Thêm Môn Học
@@ -340,6 +343,53 @@
             <div class="flex flex-wrap justify-end gap-2 pt-2 border-t text-sm">
                 <button id="unfinished-submit" onclick="submitUnfinished()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium">Vẫn nộp bài</button>
                 <button id="unfinished-continue" class="bg-[#D6336C] hover:bg-[#FF4081] text-white px-5 py-2 rounded-xl font-medium">Làm câu chưa làm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TẠO BÀI KIỂM TRA TỰ CHỌN -->
+    <div id="modal-custom" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 class="text-lg font-bold text-slate-900"><i class="fa-solid fa-wand-magic-sparkles text-emerald-600 mr-2"></i> Tạo Bài Kiểm Tra</h3>
+                <button onclick="closeCustomTest()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="space-y-4 text-sm">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <span class="font-medium text-slate-700">1. Chọn môn, chương hoặc bài</span>
+                        <span class="text-xs space-x-3">
+                            <button onclick="ctSelectAll(true)" class="text-[#D6336C] hover:underline">Chọn tất cả</button>
+                            <button onclick="ctSelectAll(false)" class="text-slate-500 hover:underline">Bỏ chọn</button>
+                        </span>
+                    </div>
+                    <div id="ct-tree" class="max-h-[34vh] overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1"></div>
+                    <p id="ct-summary" class="text-xs text-slate-500 mt-1"></p>
+                </div>
+                <div class="grid sm:grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <span class="font-medium text-slate-700 block">2. Số lượng câu</span>
+                        <label class="flex items-center gap-2"><input type="radio" name="ct-count-mode" value="max" checked onchange="updateCtSummary()"> Tối đa (<span id="ct-max">0</span> câu)</label>
+                        <label class="flex items-center gap-2"><input type="radio" name="ct-count-mode" value="custom" onchange="updateCtSummary()"> Tự chọn:
+                            <input type="number" id="ct-count" min="1" value="20" oninput="document.querySelector('input[name=ct-count-mode][value=custom]').checked = true; updateCtSummary()" class="w-20 px-2 py-1 rounded-lg border border-slate-200 focus:outline-none focus:border-[#D6336C]"> câu</label>
+                        <p class="text-[11px] text-slate-400">Chọn ít hơn số câu có sẵn thì web bốc ngẫu nhiên.</p>
+                    </div>
+                    <div class="space-y-2">
+                        <span class="font-medium text-slate-700 block">3. Thời gian làm bài</span>
+                        <label class="flex items-center gap-2"><input type="number" id="ct-time" min="1" max="600" value="30" oninput="ctTimeTouched = true" class="w-20 px-2 py-1 rounded-lg border border-slate-200 focus:outline-none focus:border-[#D6336C]"> phút</label>
+                        <p class="text-[11px] text-slate-400">Tự đề xuất khoảng 45 giây mỗi câu, bạn có thể sửa.</p>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <span class="font-medium text-slate-700 block">4. Xem đáp án</span>
+                    <label class="flex items-center gap-2"><input type="radio" name="ct-show" value="now" checked> Xem đáp án ngay sau mỗi câu</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="ct-show" value="after"> Chỉ xem đáp án sau khi nộp bài</label>
+                </div>
+                <p class="text-xs text-slate-500 bg-slate-50 rounded-xl p-3"><i class="fa-solid fa-circle-info mr-1"></i> Ở câu cuối bấm "Nộp bài" để xem kết quả và xem lại bài làm. Câu làm sai tự vào sổ câu sai.</p>
+            </div>
+            <div class="flex justify-end space-x-3 pt-2 border-t">
+                <button onclick="closeCustomTest()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-sm font-medium">Hủy</button>
+                <button onclick="startCustomTest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded-xl text-sm font-medium">Bắt đầu làm bài</button>
             </div>
         </div>
     </div>
@@ -515,7 +565,7 @@
         let currentExam = null;
         let currentExamRef = null;       // { sId, cId, eId } - chỉ có khi đang làm đề thường
         let currentExamRev = 0;
-        let examMode = 'exam';           // 'exam' | 'mistakes'
+        let examMode = 'exam';           // 'exam' | 'mistakes' | 'custom'
         let examSubmitted = false;
         let currentQuestionIndex = 0;
         let userAnswers = {};
@@ -1585,6 +1635,140 @@
             });
             box.addEventListener('dragend', () => { dragInfo = null; hot = null; clearDropMarks(); });
         })();
+
+        // =====================================================================
+        //  TỰ TẠO BÀI KIỂM TRA
+        // =====================================================================
+        let ctSel = new Set();
+        let ctTimeTouched = false;
+
+        function ctExamIds(d) {
+            const out = [];
+            (appData.subjects || []).forEach(s => {
+                if (d.s && s.id !== d.s) return;
+                orderedChapters(s).forEach(c => {
+                    if (d.c && c.id !== d.c) return;
+                    orderedExams(c).forEach(e => { if ((!d.e || e.id === d.e) && e.qCount > 0) out.push(e.id); });
+                });
+            });
+            return out;
+        }
+        function openCustomTest() {
+            if (!currentUser) { showAuthScreen(); return; }
+            const subjects = appData.subjects || [];
+            if (!ctExamIds({}).length) return alert('Chưa có đề nào để tạo bài kiểm tra.');
+            ctSel = new Set(); ctTimeTouched = false;
+            let html = '';
+            subjects.forEach(sj => {
+                const chs = orderedChapters(sj).filter(c => c.exams.some(e => e.qCount > 0));
+                if (!chs.length) return;
+                html += `<details class="rounded-lg border border-slate-100"><summary class="cursor-pointer select-none px-2 py-1.5 bg-[#FFF5F8] rounded-lg font-semibold text-slate-800 flex items-center gap-2">
+                    <input type="checkbox" data-ct="s" data-s="${sj.id}"> <i class="fa-solid fa-book-medical text-[#D6336C]"></i> <span class="truncate">${esc(sj.name)}</span></summary><div class="pl-4 py-1 space-y-1">`;
+                chs.forEach(c => {
+                    html += `<details><summary class="cursor-pointer select-none px-2 py-1 font-medium text-slate-700 flex items-center gap-2">
+                        <input type="checkbox" data-ct="c" data-s="${sj.id}" data-c="${c.id}"> <i class="fa-solid fa-bookmark text-[#FF4081] text-xs"></i> <span class="truncate">${esc(c.chapterName)}</span></summary><div class="pl-6 py-1 space-y-0.5">`;
+                    orderedExams(c).filter(e => e.qCount > 0).forEach(e => {
+                        html += `<label class="flex items-center gap-2 px-2 py-0.5 hover:bg-slate-50 rounded cursor-pointer"><input type="checkbox" data-ct="e" data-s="${sj.id}" data-c="${c.id}" data-e="${e.id}">
+                            <span class="truncate">${esc(e.title)}</span><span class="text-[11px] text-slate-400 shrink-0">${e.qCount} câu</span></label>`;
+                    });
+                    html += `</div></details>`;
+                });
+                html += `</div></details>`;
+            });
+            document.getElementById('ct-tree').innerHTML = html;
+            document.querySelector('input[name=ct-count-mode][value=max]').checked = true;
+            document.querySelector('input[name=ct-show][value=now]').checked = true;
+            syncCtChecks();
+            document.getElementById('modal-custom').classList.remove('hidden');
+        }
+        function closeCustomTest() { document.getElementById('modal-custom').classList.add('hidden'); }
+        function ctSelectAll(on) { ctExamIds({}).forEach(id => on ? ctSel.add(id) : ctSel.delete(id)); syncCtChecks(); }
+        function syncCtChecks() {
+            document.querySelectorAll('#ct-tree input[data-ct]').forEach(cb => {
+                const ids = ctExamIds(cb.dataset);
+                const n = ids.filter(id => ctSel.has(id)).length;
+                cb.checked = ids.length > 0 && n === ids.length;
+                cb.indeterminate = n > 0 && n < ids.length;
+            });
+            updateCtSummary();
+        }
+        function ctExamQCount(id) {
+            for (const s of (appData.subjects || [])) for (const c of s.chapters) { const e = c.exams.find(x => x.id === id); if (e) return e.qCount || 0; }
+            return 0;
+        }
+        function ctQuestionCount() {
+            const total = [...ctSel].reduce((a, id) => a + ctExamQCount(id), 0);
+            const custom = document.querySelector('input[name=ct-count-mode]:checked').value === 'custom';
+            const want = parseInt(document.getElementById('ct-count').value, 10);
+            return { total, n: !custom ? total : Math.max(1, Math.min(total, want > 0 ? want : 1)) };
+        }
+        function updateCtSummary() {
+            const { total, n } = ctQuestionCount();
+            document.getElementById('ct-max').innerText = total;
+            document.getElementById('ct-count').max = total || 1;
+            document.getElementById('ct-summary').innerText = ctSel.size ? 'Đã chọn ' + ctSel.size + ' bài, ' + total + ' câu có sẵn · sẽ làm ' + n + ' câu.' : 'Chưa chọn bài nào.';
+            if (!ctTimeTouched) document.getElementById('ct-time').value = Math.min(600, Math.max(1, Math.ceil(n * 0.75)));
+        }
+        (function () {
+            document.getElementById('ct-tree').addEventListener('change', e => {
+                const cb = e.target;
+                if (!cb.dataset || !cb.dataset.ct) return;
+                ctExamIds(cb.dataset).forEach(id => cb.checked ? ctSel.add(id) : ctSel.delete(id));
+                syncCtChecks();
+            });
+        })();
+
+        async function startCustomTest() {
+            if (!currentUser) { showAuthScreen(); return; }
+            const { total, n } = ctQuestionCount();
+            if (!ctSel.size || !total) return alert('Hãy chọn ít nhất 1 bài.');
+            const minutes = parseFloat(document.getElementById('ct-time').value);
+            if (!(minutes > 0)) return alert('Hãy nhập số phút lớn hơn 0.');
+            const showNow = document.querySelector('input[name=ct-show]:checked').value === 'now';
+            let pool = [];
+            try {
+                const ids = [...ctSel];
+                let k = 0;
+                for (const id of ids) {
+                    showBusy('Đang tải đề ' + (++k) + '/' + ids.length + '...');
+                    const loc = findExamById(id);
+                    if (!loc) continue;
+                    const qs = await getExamQuestions(loc.e);
+                    JSON.parse(JSON.stringify(qs)).forEach(q => {
+                        pool.push(Object.assign(q, { srcExamId: loc.e.id, srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title }));
+                    });
+                }
+            } catch (e) {
+                hideBusy();
+                return alert('Không tải được đề: ' + explainError(e));
+            }
+            hideBusy();
+            if (!pool.length) return alert('Các bài đã chọn chưa có câu hỏi.');
+            let picked = pool;
+            if (n < pool.length) {   // bốc ngẫu nhiên n câu, giữ thứ tự gốc
+                const idx = pool.map((_, i) => i);
+                shuffleArray(idx);
+                picked = idx.slice(0, n).sort((a, b) => a - b).map(i => pool[i]);
+            }
+            closeCustomTest();
+            document.getElementById('setting-show-answer').checked = showNow;
+            document.getElementById('timer-minutes').value = Math.min(600, minutes);
+            examMode = 'custom';
+            currentExamRef = null;
+            currentExam = { title: 'Bài kiểm tra tự tạo (' + picked.length + ' câu)', questions: picked };
+            document.getElementById('exam-title-header').innerText = currentExam.title;
+            document.getElementById('exam-badge-subject').innerText = 'Bài kiểm tra tự tạo';
+            resetExamRuntime();
+            activeQuestions = buildActiveQuestions(currentExam.questions);
+            timerReset();
+            switchTab('exam');
+            renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+            timerToggle();
+        }
+        function findExamById(eId) {
+            for (const s of (appData.subjects || [])) for (const c of s.chapters) { const e = c.exams.find(x => x.id === eId); if (e) return { s, c, e }; }
+            return null;
+        }
 
         function renderHome() {
             const container = document.getElementById('subjects-container');
@@ -3046,7 +3230,7 @@
             const result = {
                 mode: examMode, title: currentExam.title, total, answered, correct, score, durationSec,
                 startedAt: sessionStartAt || Date.now(), finishedAt: Date.now(),
-                subject: 'Sổ tay câu sai', chapter: '', examId: ''
+                subject: examMode === 'custom' ? 'Bài kiểm tra tự tạo' : 'Sổ tay câu sai', chapter: '', examId: ''
             };
             let prevBest = null;
             if (examMode === 'exam' && currentExamRef) {
@@ -3114,6 +3298,13 @@
             if (examMode === 'exam' && currentExamRef) {
                 const r = currentExamRef;
                 startExam(r.sId, r.cId, r.eId, true);
+            } else if (examMode === 'custom' && currentExam) {
+                resetExamRuntime();
+                activeStart();
+                activeQuestions = buildActiveQuestions(currentExam.questions);
+                timerReset();
+                renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+                timerToggle();
             } else if (currentExam) {
                 // Ôn câu sai: làm lại chỉ gồm những câu còn trong sổ
                 const left = currentExam.questions.filter(q => userMistakes.some(m => m._id === q._id));
