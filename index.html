@@ -95,6 +95,13 @@
         /* Thu gọn thanh trên khi lướt xuống lúc làm đề */
         header { transition: transform 0.25s ease; }
         body.nav-hidden:has(#tab-exam:not(.hidden)) header { transform: translateY(-100%); }
+        /* Kéo thả sắp xếp */
+        [data-dnd][draggable="true"] { cursor: grab; }
+        .dnd-dragging { opacity: 0.4; }
+        .dnd-before { box-shadow: 0 -4px 0 0 #D6336C; }
+        .dnd-after { box-shadow: 0 4px 0 0 #D6336C; }
+        [data-dnd="exam"].dnd-before { box-shadow: -4px 0 0 0 #D6336C; }
+        [data-dnd="exam"].dnd-after { box-shadow: 4px 0 0 0 #D6336C; }
     </style>
 </head>
 <body class="bg-[#FFF5F8] text-slate-800 font-sans antialiased min-h-screen flex flex-col">
@@ -1450,6 +1457,117 @@
         // =====================================================================
         //  TRANG CHỦ
         // =====================================================================
+        // =====================================================================
+        //  KÉO THẢ SẮP XẾP MÔN / CHƯƠNG / BÀI (Admin)
+        // =====================================================================
+        // Chưa sắp xếp tay thì giữ thứ tự theo số trong tên như cũ
+        function orderedChapters(subj) {
+            const list = [...(subj.chapters || [])];
+            return subj.chapOrdered ? list : list.sort((a, b) => extractNumber(a.chapterName) - extractNumber(b.chapterName));
+        }
+        function orderedExams(chap) {
+            const list = [...(chap.exams || [])];
+            return chap.examOrdered ? list : list.sort((a, b) => extractNumber(a.title) - extractNumber(b.title));
+        }
+        function dragAttrs(type, sId, cId, eId) {
+            if (!isAdmin) return '';
+            return `draggable="true" data-dnd="${type}" data-s="${sId}" data-c="${cId || ''}" data-e="${eId || ''}"`;
+        }
+        let dragInfo = null;
+        function dndTarget(e) {
+            const el = e.target && e.target.closest ? e.target.closest('[data-dnd]') : null;
+            return el && el.closest('#subjects-container') ? el : null;
+        }
+        function clearDropMarks() {
+            document.querySelectorAll('#subjects-container .dnd-before, #subjects-container .dnd-after, #subjects-container .dnd-dragging')
+                .forEach(x => x.classList.remove('dnd-before', 'dnd-after', 'dnd-dragging'));
+        }
+        function sameGroup(a, b) {
+            return a.type === b.type;
+        }
+        function dropAfter(ev, el) {
+            const r = el.getBoundingClientRect();
+            return el.dataset.dnd === 'exam' ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2;
+        }
+        async function applyReorder(from, to, after) {
+            if (!requireWrite()) return;
+            try {
+                showBusy('Đang lưu thứ tự...');
+                await mutateMeta(d => {
+                    const move = (arr, idOf, fromId, toId) => {
+                        const i = arr.findIndex(x => x.id === fromId);
+                        if (i < 0) throw new Error('Mục này không còn tồn tại (có thể đã bị xóa từ máy khác).');
+                        const [item] = arr.splice(i, 1);
+                        let j = arr.findIndex(x => x.id === toId);
+                        if (j < 0) { arr.splice(i, 0, item); throw new Error('Vị trí đích không còn tồn tại.'); }
+                        arr.splice(after ? j + 1 : j, 0, item);
+                    };
+                    if (from.type === 'subject') {
+                        move(d.subjects, null, from.s, to.s);
+                        return;
+                    }
+                    const subj = d.subjects.find(x => x.id === from.s);
+                    if (!subj) throw new Error('Môn học không còn tồn tại.');
+                    if (from.type === 'chapter') {
+                        subj.chapters = orderedChapters(subj);   // chốt thứ tự đang hiển thị trước khi dời
+                        subj.chapOrdered = true;
+                        move(subj.chapters, null, from.c, to.c);
+                    } else {
+                        const chap = subj.chapters.find(x => x.id === from.c);
+                        if (!chap) throw new Error('Chương không còn tồn tại.');
+                        chap.exams = orderedExams(chap);
+                        chap.examOrdered = true;
+                        move(chap.exams, null, from.e, to.e);
+                    }
+                });
+            } catch (e) {
+                alert('Lưu thứ tự thất bại: ' + explainError(e));
+            } finally {
+                hideBusy();
+            }
+        }
+        (function initDnd() {
+            const box = document.getElementById('subjects-container');
+            box.addEventListener('dragstart', e => {
+                const el = dndTarget(e);
+                if (!el || !isAdmin) return;
+                dragInfo = { type: el.dataset.dnd, s: el.dataset.s, c: el.dataset.c, e: el.dataset.e };
+                e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', dragInfo.type); } catch (_) {}
+                el.classList.add('dnd-dragging');
+                e.stopPropagation();
+            });
+            box.addEventListener('dragover', e => {
+                if (!dragInfo) return;
+                const el = dndTarget(e);
+                if (!el) return;
+                const to = { type: el.dataset.dnd, s: el.dataset.s, c: el.dataset.c, e: el.dataset.e };
+                // Chỉ dời trong cùng cấp và cùng cha; nếu đang trỏ vào phần tử con thì tìm lên đúng cấp
+                let tgt = el;
+                while (tgt && tgt.dataset.dnd !== dragInfo.type) tgt = tgt.parentElement && tgt.parentElement.closest('[data-dnd]');
+                if (!tgt) return;
+                const t = { type: tgt.dataset.dnd, s: tgt.dataset.s, c: tgt.dataset.c, e: tgt.dataset.e };
+                if (!sameGroup(dragInfo, t) || (t.type === 'chapter' && t.s !== dragInfo.s) || (t.type === 'exam' && (t.s !== dragInfo.s || t.c !== dragInfo.c))) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                box.querySelectorAll('.dnd-before, .dnd-after').forEach(x => x.classList.remove('dnd-before', 'dnd-after'));
+                if (tgt.dataset.dnd + tgt.dataset.s + tgt.dataset.c + tgt.dataset.e !== dragInfo.type + dragInfo.s + dragInfo.c + dragInfo.e)
+                    tgt.classList.add(dropAfter(e, tgt) ? 'dnd-after' : 'dnd-before');
+            });
+            box.addEventListener('drop', e => {
+                if (!dragInfo) return;
+                const tgt = box.querySelector('.dnd-before, .dnd-after');
+                if (!tgt) return;
+                e.preventDefault();
+                const after = tgt.classList.contains('dnd-after');
+                const from = dragInfo, to = { type: tgt.dataset.dnd, s: tgt.dataset.s, c: tgt.dataset.c, e: tgt.dataset.e };
+                dragInfo = null; clearDropMarks();
+                if (from.type === to.type && from.s === to.s && from.c === to.c && from.e === to.e) return;
+                applyReorder(from, to, after);
+            });
+            box.addEventListener('dragend', () => { dragInfo = null; clearDropMarks(); });
+        })();
+
         function renderHome() {
             const container = document.getElementById('subjects-container');
             let html = '';
@@ -1488,7 +1606,7 @@
 
             subjects.forEach(subj => {
                 const sId = subj.id;
-                const chapters = [...(subj.chapters || [])].sort((a, b) => extractNumber(a.chapterName) - extractNumber(b.chapterName));
+                const chapters = orderedChapters(subj);
                 const isSubjCollapsed = collapsedSubjects[sId] !== undefined ? collapsedSubjects[sId] : true;
 
                 let sTotal = 0, sDone = 0;
@@ -1496,7 +1614,7 @@
                 const sPct = sTotal ? Math.round(sDone * 100 / sTotal) : 0;
 
                 html += `
-                    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden" ${dragAttrs('subject', sId)}>
                         <div class="bg-[#FFF5F8] px-5 py-3 flex justify-between items-center gap-3 border-b border-[#FFB6C1]/30">
                             <div class="flex items-center space-x-3 cursor-pointer select-none min-w-0" onclick="toggleSubjectCollapse('${sId}')">
                                 <i class="fa-solid fa-chevron-${isSubjCollapsed ? 'right' : 'down'} text-slate-400 text-xs"></i>
@@ -1518,13 +1636,13 @@
                 } else {
                     chapters.forEach(chap => {
                         const cId = chap.id;
-                        const exams = [...(chap.exams || [])].sort((a, b) => extractNumber(a.title) - extractNumber(b.title));
+                        const exams = orderedExams(chap);
                         const chapKey = sId + '__' + cId;
                         const isChapCollapsed = collapsedChapters[chapKey] !== undefined ? collapsedChapters[chapKey] : true;
                         const cDone = exams.filter(e => userProgress[e.id] && userProgress[e.id].attempts > 0).length;
 
                         html += `
-                            <div class="bg-[#FFF5F8]/60 px-3 py-1.5 rounded-lg border border-[#FFB6C1]/30">
+                            <div class="bg-[#FFF5F8]/60 px-3 py-1.5 rounded-lg border border-[#FFB6C1]/30" ${dragAttrs('chapter', sId, cId)}>
                                 <div class="flex justify-between items-center">
                                     <div class="flex items-center space-x-2 cursor-pointer select-none" onclick="toggleChapterCollapse('${sId}', '${cId}')">
                                         <i class="fa-solid fa-chevron-${isChapCollapsed ? 'right' : 'down'} text-slate-400 text-[10px]"></i>
@@ -1556,7 +1674,7 @@
                                     tags += `<span class="text-[10px] border rounded px-1 ${cls}" title="Điểm cao nhất · số lượt nộp">★ ${best.toFixed(1)} · ${p.attempts} lượt</span>`;
                                 }
                                 html += `
-                                    <div class="bg-white p-2.5 rounded-xl border ${p && p.attempts > 0 ? 'border-emerald-200' : 'border-slate-200'} hover:border-[#FFB6C1] transition shadow-xs flex flex-col justify-between space-y-1.5 min-h-[90px]">
+                                    <div ${dragAttrs('exam', sId, cId, eId)} class="bg-white p-2.5 rounded-xl border ${p && p.attempts > 0 ? 'border-emerald-200' : 'border-slate-200'} hover:border-[#FFB6C1] transition shadow-xs flex flex-col justify-between space-y-1.5 min-h-[90px]">
                                         <div>
                                             <h5 class="font-bold text-slate-800 text-xs line-clamp-2" title="${esc(ex.title)}">${esc(ex.title)}</h5>
                                             <span class="text-[10px] text-slate-400 mt-0.5 block"><i class="fa-solid fa-circle-question mr-1"></i> ${ex.qCount || 0} câu</span>
