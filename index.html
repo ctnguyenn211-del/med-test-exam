@@ -326,6 +326,7 @@
         <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
             <div id="result-body"></div>
             <button id="btn-redo-wrong" onclick="redoWrong()" class="hidden w-full px-3 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-sm"></button>
+            <button id="btn-next-exam" onclick="goNextExam()" class="hidden w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium text-sm truncate"></button>
             <div class="grid grid-cols-3 gap-2 pt-2 text-sm">
                 <button onclick="closeResultModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">Xem lại</button>
                 <button onclick="restartExam()" class="px-3 py-2 rounded-xl bg-[#D6336C] hover:bg-[#FF4081] text-white font-medium">Làm lại</button>
@@ -3289,8 +3290,27 @@
             const redo = document.getElementById('btn-redo-wrong');
             redo.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Làm lại câu sai (' + wrongCount + ')';
             redo.classList.toggle('hidden', wrongCount <= 0);
+            const nx = nextExamAfter();
+            const nxBtn = document.getElementById('btn-next-exam');
+            nxBtn.classList.toggle('hidden', !nx);
+            if (nx) nxBtn.innerHTML = '<i class="fa-solid fa-forward mr-1"></i> Bài tiếp theo: ' + esc(nx.e.title);
             document.getElementById('modal-result').classList.remove('hidden');
         }
+        // Bài kế tiếp theo thứ tự hiển thị: hết chương thì sang chương sau, hết môn thì sang môn sau
+        function nextExamAfter() {
+            if (examMode !== 'exam' || !currentExamRef) return null;
+            const flat = [];
+            (appData.subjects || []).forEach(s => orderedChapters(s).forEach(c => orderedExams(c).forEach(e => flat.push({ s, c, e }))));
+            const i = flat.findIndex(x => x.e.id === currentExamRef.eId);
+            return i >= 0 && i < flat.length - 1 ? flat[i + 1] : null;
+        }
+        function goNextExam() {
+            const nx = nextExamAfter();
+            if (!nx) return;
+            closeResultModal();
+            startExam(nx.s.id, nx.c.id, nx.e.id);
+        }
+
         function closeResultModal() { document.getElementById('modal-result').classList.add('hidden'); }
 
         function restartExam() {
