@@ -98,6 +98,7 @@
         /* Kéo thả sắp xếp */
         [data-dnd][draggable="true"] { cursor: grab; }
         .dnd-dragging { opacity: 0.4; }
+        .dnd-into { outline: 3px dashed #D6336C; outline-offset: -3px; }
         .dnd-before { box-shadow: 0 -4px 0 0 #D6336C; }
         .dnd-after { box-shadow: 0 4px 0 0 #D6336C; }
         [data-dnd="exam"].dnd-before { box-shadow: -4px 0 0 0 #D6336C; }
@@ -1479,8 +1480,8 @@
             return el && el.closest('#subjects-container') ? el : null;
         }
         function clearDropMarks() {
-            document.querySelectorAll('#subjects-container .dnd-before, #subjects-container .dnd-after, #subjects-container .dnd-dragging')
-                .forEach(x => x.classList.remove('dnd-before', 'dnd-after', 'dnd-dragging'));
+            document.querySelectorAll('#subjects-container .dnd-before, #subjects-container .dnd-after, #subjects-container .dnd-into, #subjects-container .dnd-dragging')
+                .forEach(x => x.classList.remove('dnd-before', 'dnd-after', 'dnd-into', 'dnd-dragging'));
         }
         function sameGroup(a, b) {
             return a.type === b.type;
@@ -1489,36 +1490,60 @@
             const r = el.getBoundingClientRect();
             return el.dataset.dnd === 'exam' ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2;
         }
-        async function applyReorder(from, to, after) {
+        const keyOf = d => d ? d.dnd + '|' + d.s + '|' + d.c + '|' + d.e : '';
+        const infoOf = el => ({ type: el.dataset.dnd, s: el.dataset.s, c: el.dataset.c, e: el.dataset.e });
+
+        // Xác định điểm thả: { el, mode: 'before' | 'after' | 'into' } hoặc null nếu không hợp lệ
+        function resolveDrop(ev, el) {
+            const t = dragInfo.type;
+            const up = type => { let x = el; while (x && x.dataset.dnd !== type) x = x.parentElement && x.parentElement.closest('[data-dnd]'); return x; };
+            if (t === 'subject') { const x = up('subject'); return x ? { el: x, mode: dropAfter(ev, x) ? 'after' : 'before' } : null; }
+            if (t === 'chapter') {
+                const c = up('chapter');
+                if (c) return { el: c, mode: dropAfter(ev, c) ? 'after' : 'before' };
+                const sj = up('subject');
+                return sj ? { el: sj, mode: 'into' } : null;
+            }
+            const e = up('exam');
+            if (e) return { el: e, mode: dropAfter(ev, e) ? 'after' : 'before' };
+            const c = up('chapter');
+            return c ? { el: c, mode: 'into' } : null;
+        }
+
+        async function applyReorder(from, to, mode) {
             if (!requireWrite()) return;
             try {
                 showBusy('Đang lưu thứ tự...');
                 await mutateMeta(d => {
-                    const move = (arr, idOf, fromId, toId) => {
-                        const i = arr.findIndex(x => x.id === fromId);
+                    // Rút phần tử khỏi danh sách nguồn, rồi chèn vào danh sách đích
+                    const place = (srcArr, id, dstArr, toId) => {
+                        const i = srcArr.findIndex(x => x.id === id);
                         if (i < 0) throw new Error('Mục này không còn tồn tại (có thể đã bị xóa từ máy khác).');
-                        const [item] = arr.splice(i, 1);
-                        let j = arr.findIndex(x => x.id === toId);
-                        if (j < 0) { arr.splice(i, 0, item); throw new Error('Vị trí đích không còn tồn tại.'); }
-                        arr.splice(after ? j + 1 : j, 0, item);
+                        let at = dstArr.length;
+                        if (mode !== 'into') {
+                            const j = dstArr.findIndex(x => x.id === toId);
+                            if (j < 0) throw new Error('Vị trí đích không còn tồn tại.');
+                            at = mode === 'after' ? j + 1 : j;
+                            if (srcArr === dstArr && i < at) at--;
+                        }
+                        const [item] = srcArr.splice(i, 1);
+                        dstArr.splice(at, 0, item);
                     };
-                    if (from.type === 'subject') {
-                        move(d.subjects, null, from.s, to.s);
+                    const subjOf = id => { const x = d.subjects.find(v => v.id === id); if (!x) throw new Error('Môn học không còn tồn tại.'); return x; };
+                    if (from.type === 'subject') { place(d.subjects, from.s, d.subjects, to.s); return; }
+                    if (from.type === 'chapter') {
+                        const src = subjOf(from.s), dst = subjOf(to.s);
+                        src.chapters = orderedChapters(src); src.chapOrdered = true;
+                        dst.chapters = orderedChapters(dst); dst.chapOrdered = true;
+                        place(src.chapters, from.c, dst.chapters, to.c);
                         return;
                     }
-                    const subj = d.subjects.find(x => x.id === from.s);
-                    if (!subj) throw new Error('Môn học không còn tồn tại.');
-                    if (from.type === 'chapter') {
-                        subj.chapters = orderedChapters(subj);   // chốt thứ tự đang hiển thị trước khi dời
-                        subj.chapOrdered = true;
-                        move(subj.chapters, null, from.c, to.c);
-                    } else {
-                        const chap = subj.chapters.find(x => x.id === from.c);
-                        if (!chap) throw new Error('Chương không còn tồn tại.');
-                        chap.exams = orderedExams(chap);
-                        chap.examOrdered = true;
-                        move(chap.exams, null, from.e, to.e);
-                    }
+                    const srcS = subjOf(from.s), dstS = subjOf(to.s);
+                    const src = srcS.chapters.find(x => x.id === from.c), dst = dstS.chapters.find(x => x.id === to.c);
+                    if (!src || !dst) throw new Error('Chương không còn tồn tại.');
+                    src.exams = orderedExams(src); src.examOrdered = true;
+                    dst.exams = orderedExams(dst); dst.examOrdered = true;
+                    place(src.exams, from.e, dst.exams, to.e);
                 });
             } catch (e) {
                 alert('Lưu thứ tự thất bại: ' + explainError(e));
@@ -1528,10 +1553,11 @@
         }
         (function initDnd() {
             const box = document.getElementById('subjects-container');
+            let hot = null;   // điểm thả hiện tại
             box.addEventListener('dragstart', e => {
                 const el = dndTarget(e);
                 if (!el || !isAdmin) return;
-                dragInfo = { type: el.dataset.dnd, s: el.dataset.s, c: el.dataset.c, e: el.dataset.e };
+                dragInfo = infoOf(el);
                 e.dataTransfer.effectAllowed = 'move';
                 try { e.dataTransfer.setData('text/plain', dragInfo.type); } catch (_) {}
                 el.classList.add('dnd-dragging');
@@ -1541,31 +1567,23 @@
                 if (!dragInfo) return;
                 const el = dndTarget(e);
                 if (!el) return;
-                const to = { type: el.dataset.dnd, s: el.dataset.s, c: el.dataset.c, e: el.dataset.e };
-                // Chỉ dời trong cùng cấp và cùng cha; nếu đang trỏ vào phần tử con thì tìm lên đúng cấp
-                let tgt = el;
-                while (tgt && tgt.dataset.dnd !== dragInfo.type) tgt = tgt.parentElement && tgt.parentElement.closest('[data-dnd]');
-                if (!tgt) return;
-                const t = { type: tgt.dataset.dnd, s: tgt.dataset.s, c: tgt.dataset.c, e: tgt.dataset.e };
-                if (!sameGroup(dragInfo, t) || (t.type === 'chapter' && t.s !== dragInfo.s) || (t.type === 'exam' && (t.s !== dragInfo.s || t.c !== dragInfo.c))) return;
+                const r = resolveDrop(e, el);
+                box.querySelectorAll('.dnd-before, .dnd-after, .dnd-into').forEach(x => x.classList.remove('dnd-before', 'dnd-after', 'dnd-into'));
+                hot = null;
+                if (!r || keyOf(r.el.dataset) === keyOf(dragInfo && { dnd: dragInfo.type, s: dragInfo.s, c: dragInfo.c, e: dragInfo.e })) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
-                box.querySelectorAll('.dnd-before, .dnd-after').forEach(x => x.classList.remove('dnd-before', 'dnd-after'));
-                if (tgt.dataset.dnd + tgt.dataset.s + tgt.dataset.c + tgt.dataset.e !== dragInfo.type + dragInfo.s + dragInfo.c + dragInfo.e)
-                    tgt.classList.add(dropAfter(e, tgt) ? 'dnd-after' : 'dnd-before');
+                r.el.classList.add('dnd-' + r.mode);
+                hot = r;
             });
             box.addEventListener('drop', e => {
-                if (!dragInfo) return;
-                const tgt = box.querySelector('.dnd-before, .dnd-after');
-                if (!tgt) return;
+                if (!dragInfo || !hot) return;
                 e.preventDefault();
-                const after = tgt.classList.contains('dnd-after');
-                const from = dragInfo, to = { type: tgt.dataset.dnd, s: tgt.dataset.s, c: tgt.dataset.c, e: tgt.dataset.e };
-                dragInfo = null; clearDropMarks();
-                if (from.type === to.type && from.s === to.s && from.c === to.c && from.e === to.e) return;
-                applyReorder(from, to, after);
+                const from = dragInfo, to = infoOf(hot.el), mode = hot.mode;
+                dragInfo = null; hot = null; clearDropMarks();
+                applyReorder(from, to, mode);
             });
-            box.addEventListener('dragend', () => { dragInfo = null; clearDropMarks(); });
+            box.addEventListener('dragend', () => { dragInfo = null; hot = null; clearDropMarks(); });
         })();
 
         function renderHome() {
@@ -1842,13 +1860,14 @@
         }
 
         function findExam(sId, cId, eId) {
-            const s = (appData.subjects || []).find(x => x.id === sId);
-            if (!s) return null;
-            const c = s.chapters.find(x => x.id === cId);
-            if (!c) return null;
-            const e = c.exams.find(x => x.id === eId);
-            if (!e) return null;
-            return { s, c, e };
+            const hit = (s, c) => { const e = c.exams.find(x => x.id === eId); return e ? { s, c, e } : null; };
+            const s0 = (appData.subjects || []).find(x => x.id === sId);
+            const c0 = s0 && s0.chapters.find(x => x.id === cId);
+            const direct = c0 && hit(s0, c0);
+            if (direct) return direct;
+            // Bài đã được kéo sang chương/môn khác: tìm theo mã bài
+            for (const s of (appData.subjects || [])) for (const c of s.chapters) { const f = hit(s, c); if (f) return f; }
+            return null;
         }
 
         // =====================================================================
@@ -2447,6 +2466,7 @@
             if (!currentUser) { showAuthScreen(); return; }
             const loc = findExam(sId, cId, eId);
             if (!loc) return alert('Không tìm thấy bài học này (có thể vừa bị xóa từ máy khác).');
+            sId = loc.s.id; cId = loc.c.id;
 
             let copy;
             try {
@@ -2823,7 +2843,7 @@
             for (const s of appData.subjects) for (const c of s.chapters) for (const e of c.exams) {
                 const has = userMistakes.some(m => m.srcExamId ? m.srcExamId === e.id
                     : (m.srcExam === e.title && m.srcSubject === s.name && m.srcChapter === c.chapterName));
-                const rev = e.rev || 0;
+                const rev = (e.rev || 0) + '|' + s.name + '|' + c.chapterName;
                 if (!has || syncedExamRevs[e.id] === rev) continue;
                 syncedExamRevs[e.id] = rev;
                 try { await syncMistakesWithExam({ s, c, e }, await getExamQuestions(e)); }
