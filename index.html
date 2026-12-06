@@ -561,9 +561,50 @@
             return String(s == null ? '' : s).replace(LATEX_SYM_RE, (_, name) => LATEX_SYMBOLS[name]);
         }
 
+        // Công thức dán từ web/AI hay bị lặp 3 lần: chữ hiển thị + mã LaTeX + chữ hiển thị.
+        // Nhận ra bộ ba đó và chỉ giữ lại 1 bản, hiện thành chữ bình thường.
+        function foldMath(t) {
+            return String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[ˆ\^´`˜¨~'\s​]/g, '')
+                .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+        }
+        function texToPlain(t) {
+            return t.replace(/\\(?:text|mathrm|textbf|mathbf|operatorname)\s*\{([^{}]*)\}/g, '$1')
+                .replace(/\\[,;:! ]/g, ' ').replace(/\\%/g, '%').replace(/[{}]/g, '');
+        }
+        function dedupeMath(str) {
+            let s = String(str == null ? '' : str);
+            if (s.indexOf('\\') < 0) return s;
+            for (let guard = 0; guard < 20; guard++) {
+                let hit = null;
+                const re = /\\(?:text|mathrm|textbf|mathbf|operatorname)\s*\{/g;
+                let m;
+                while (!hit && (m = re.exec(s))) {
+                    const b = m.index;
+                    // T bắt đầu cách vị trí lệnh tối đa 40 ký tự về trước, V là phần ngay trước T
+                    for (let t = b; t >= Math.max(0, b - 40) && !hit; t--) {
+                        for (let len = 1; len <= 80 && len <= t && !hit; len++) {
+                            const V = s.slice(t - len, t);
+                            if (!V.trim()) continue;
+                            const q = s.indexOf(V, b + m[0].length);
+                            if (q < 0) continue;
+                            // phần mã LaTeX phải kết thúc đúng ngay trước bản chữ thứ hai
+                            const T = s.slice(t, q);
+                            if (T.indexOf('}') < 0 || T.length > 160) continue;
+                            if (foldMath(V) === foldMath(texToPlain(T))) hit = { from: t - len, to: q + V.length, T };
+                        }
+                    }
+                }
+                if (!hit) break;
+                const simple = !/\\[a-zA-Z]/.test(hit.T.replace(/\\(?:text|mathrm|textbf|mathbf|operatorname)\s*\{[^{}]*\}/g, ''));
+                const rep = simple ? texToPlain(hit.T) : '\\(' + hit.T + '\\)';
+                s = s.slice(0, hit.from) + rep + s.slice(hit.to);
+            }
+            return s;
+        }
+
         function fmt(s) {
             const store = [];
-            const raw = latexSymbols(protectMath(String(s == null ? '' : s).trim(), store));
+            const raw = latexSymbols(protectMath(dedupeMath(s).trim(), store));
             const t = esc(raw);
             let out = '', bold = false, ital = false;
             for (let k = 0; k < t.length; k++) {
@@ -1972,6 +2013,7 @@
         function parseBulkQuestions(text) {
             if (!text) return [];
 
+            text = dedupeMath(text);
             let rawText = text.normalize('NFC').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\u00a0/g, ' ');
             rawText = rawText.split('\n').map(moveLeadTokens).join('\n');
 
@@ -3231,7 +3273,7 @@
         }
 
         // ----- Xuất câu sai ra CSV (mở được bằng Excel) -----
-        function plainText(s) { return latexSymbols(String(s == null ? '' : s)).replace(/\\[()\[\]]/g, '').replace(/\*\*/g, '').replace(/\*/g, '').trim(); }
+        function plainText(s) { return latexSymbols(dedupeMath(s)).replace(/\\[()\[\]]/g, '').replace(/\*\*/g, '').replace(/\*/g, '').trim(); }
         function csvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
 
         function exportMistakes() {
