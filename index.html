@@ -93,8 +93,8 @@
         #question-container .q-explain { font-size: 1.05rem; }
         body.fs #question-container .q-explain { font-size: clamp(1.15rem, 1.5vw, 1.6rem); padding: 1.25rem 1.5rem; }
         /* Thu gọn thanh trên khi lướt xuống lúc làm đề */
-        header { transition: transform 0.25s ease; }
-        body.nav-hidden:has(#tab-exam:not(.hidden)) header { transform: translateY(-100%); }
+        /* Khi làm đề: thanh trên cuộn đi theo trang, không dính ở đầu màn hình */
+        body:has(#tab-exam:not(.hidden)) header { position: static !important; }
         /* Kéo thả sắp xếp */
         [data-dnd][draggable="true"] { cursor: grab; }
         .dnd-dragging { opacity: 0.4; }
