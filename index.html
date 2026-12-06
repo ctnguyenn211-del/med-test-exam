@@ -384,6 +384,12 @@
                         <input type="file" id="modal-input-docs" accept=".docx" multiple class="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
                     </div>
                 </div>
+                <div class="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3">
+                    <label class="block font-bold text-slate-800"><i class="fa-solid fa-keyboard text-emerald-600 mr-2"></i> Cách 3: Tự nhập / dán văn bản đề</label>
+                    <p class="text-xs text-slate-500">Dùng chương đích đã chọn ở Cách 2. Mỗi câu bắt đầu bằng "Câu 1." rồi 4 đáp án A. B. C. D. Đánh dấu đáp án đúng bằng dấu * trước đáp án (ví dụ <b>*B. ...</b>) hoặc thêm dòng "Đáp án: B". Có thể thêm "Giải thích: ...".</p>
+                    <input type="text" id="modal-input-text-title" placeholder="Tên bài học, ví dụ: Đề ôn tắc ruột" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#D6336C] text-sm">
+                    <textarea id="modal-input-text" rows="8" placeholder="Câu 1. Nội dung câu hỏi?&#10;A. Đáp án A&#10;*B. Đáp án B (đúng)&#10;C. Đáp án C&#10;D. Đáp án D&#10;Giải thích: ..." class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#D6336C] text-sm font-mono"></textarea>
+                </div>
             </div>
             <div class="flex justify-end space-x-3 pt-2 border-t">
                 <button onclick="closeCreateExamModal()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-sm font-medium">Hủy</button>
@@ -1808,7 +1814,14 @@
             const items = [];
             Array.from(folderInput.files || []).forEach(f => items.push({ file: f, isFolder: true }));
             Array.from(docInput.files || []).forEach(f => items.push({ file: f, isFolder: false }));
-            if (items.length === 0) return alert('Vui lòng chọn ít nhất 1 file .docx hoặc folder!');
+            const pasted = (document.getElementById('modal-input-text').value || '').trim();
+            const pastedTitle = (document.getElementById('modal-input-text-title').value || '').trim().replace(/[\\/:*?"<>|]/g, ' ').trim();
+            if (pasted) {
+                if (!pastedTitle) return alert('Vui lòng nhập tên bài học cho phần văn bản tự nhập!');
+                if (!parseBulkQuestions(pasted).length) return alert('Không nhận ra câu hỏi nào trong văn bản. Mỗi câu cần bắt đầu bằng "Câu 1." và có đủ 4 đáp án A. B. C. D.');
+                items.push({ file: { name: pastedTitle + '.docx' }, text: pasted, isFolder: false });
+            }
+            if (items.length === 0) return alert('Vui lòng chọn ít nhất 1 file .docx / folder, hoặc nhập văn bản đề!');
 
             const chapSelectVal = document.getElementById('modal-select-chapter').value;
             const newChapInput = (document.getElementById('modal-input-new-chapter').value || '').trim();
@@ -1830,9 +1843,13 @@
 
                     let questions;
                     try {
-                        const arrayBuffer = await file.arrayBuffer();
-                        const result = await mammoth.convertToHtml({ arrayBuffer: arrayBuffer });
-                        questions = parseBulkQuestions(htmlToMarkedText(result.value));
+                        if (items[i].text !== undefined) {
+                            questions = parseBulkQuestions(items[i].text);
+                        } else {
+                            const arrayBuffer = await file.arrayBuffer();
+                            const result = await mammoth.convertToHtml({ arrayBuffer: arrayBuffer });
+                            questions = parseBulkQuestions(htmlToMarkedText(result.value));
+                        }
                     } catch (err) {
                         console.error("Lỗi đọc file:", fileName, err);
                         skipped.push(fileName + ' (lỗi đọc file)');
@@ -1925,6 +1942,8 @@
                     });
                 });
 
+                document.getElementById('modal-input-text').value = '';
+                document.getElementById('modal-input-text-title').value = '';
                 closeCreateExamModal();
                 hideBusy();
                 let okMsg = 'Thành công! Đã nhập ' + plan.length + ' bài học.';
