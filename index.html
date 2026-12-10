@@ -84,6 +84,8 @@
         body.fs #tab-exam > * { margin: 0; }
         body.fs #tab-exam .fs-layout { display: flex; flex-direction: column; gap: 1rem; }
         body.fs #tab-exam .fs-layout > * { margin: 0; }
+        body.fs #tab-exam .fs-right { order: -1; position: static; }
+        body.fs #tab-exam .fs-side { display: none; }
         body.fs #tab-exam .fs-timer { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1.5rem; padding: 0.75rem 1rem; }
         body.fs #tab-exam .fs-timer > * { margin: 0; }
         body.fs #timer-display { cursor: pointer; font-size: 3rem; line-height: 1.2; }
@@ -273,19 +275,6 @@
 
             <div class="fs-layout grid grid-cols-1 lg:grid-cols-4 gap-6">
                 <div class="fs-side space-y-6 lg:col-span-1">
-                    <div class="fs-timer bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
-                        <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-hourglass-half mr-2 text-[#4FA3EC]"></i> Đếm ngược giờ</h4>
-                        <div id="timer-display" class="text-4xl font-bold text-center font-mono text-slate-800">30:00</div>
-                        <div class="flex items-center justify-between gap-2 text-sm">
-                            <span class="text-slate-600">Thời gian (phút):</span>
-                            <input type="number" id="timer-minutes" min="1" max="600" value="30" onchange="onTimerMinutesChange()" class="w-20 px-2 py-1 rounded-lg border border-slate-200 focus:outline-none focus:border-[#4FA3EC] text-center">
-                        </div>
-                        <div class="fs-timer-actions flex gap-2">
-                            <button id="timer-btn-start" onclick="timerToggle()" class="flex-1 bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white py-2 rounded-xl text-sm font-medium transition">Bắt đầu</button>
-                            <button onclick="timerReset()" class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-xl text-sm font-medium transition">Đặt lại</button>
-                        </div>
-                    </div>
-
                     <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
                         <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-chart-pie mr-2 text-[#4FA3EC]"></i> Kết quả</h4>
                         <div class="space-y-3 text-sm">
@@ -317,10 +306,23 @@
                         <button onclick="nextOrFinish()" title="Phím tắt: → hoặc Enter" id="btn-next" class="bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
                     </div>
                 </div>
-                <div class="fs-hide lg:col-span-1 lg:sticky lg:top-4 self-start">
-                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
+                <div class="fs-right lg:col-span-1 lg:sticky lg:top-4 self-start space-y-6">
+                    <div class="fs-timer bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+                        <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-hourglass-half mr-2 text-[#4FA3EC]"></i> Đếm ngược giờ</h4>
+                        <div id="timer-display" class="text-4xl font-bold text-center font-mono text-slate-800">30:00</div>
+                        <div class="flex items-center justify-between gap-2 text-sm">
+                            <span class="text-slate-600">Thời gian (phút):</span>
+                            <input type="number" id="timer-minutes" min="1" max="600" value="30" onchange="onTimerMinutesChange()" class="w-20 px-2 py-1 rounded-lg border border-slate-200 focus:outline-none focus:border-[#4FA3EC] text-center">
+                        </div>
+                        <div class="fs-timer-actions flex gap-2">
+                            <button id="timer-btn-start" onclick="timerToggle()" class="flex-1 bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white py-2 rounded-xl text-sm font-medium transition">Bắt đầu</button>
+                            <button onclick="timerReset()" class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-xl text-sm font-medium transition">Đặt lại</button>
+                        </div>
+                    </div>
+
+                    <div class="fs-hide bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
                         <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-list-ol mr-2 text-slate-600"></i> Mục lục</h4>
-                        <div id="question-palette" class="grid grid-cols-5 gap-2 max-h-[70vh] overflow-y-auto p-1"></div>
+                        <div id="question-palette" class="grid grid-cols-5 gap-2 max-h-[45vh] overflow-y-auto p-1"></div>
                     </div>
                 </div>
             </div>
@@ -2506,7 +2508,7 @@
 
         function isPositionalOption(text) {
             const t = stripTokens(String(text == null ? '' : text)).replace(/\*/g, '').trim();
-            return REF_LETTERS_RE.test(t) || REF_WORDS_RE.test(t);
+            return REF_LETTERS_RE.test(t);
         }
 
         function shuffleOptions(q) {
@@ -2775,7 +2777,7 @@
                     </div>
                 </div>
                 <h4 class="text-slate-900 font-semibold text-lg leading-relaxed whitespace-pre-line">${fmt(q.questionText)}</h4>
-                ${(settings.shuffleA && !Array.isArray(q._perm) && Array.isArray(q.options) && q.options.some(o => isPositionalOption(optText(o)))) ? '<p class="text-xs text-slate-400 -mt-3"><i class="fa-solid fa-lock mr-1"></i>Câu này giữ nguyên thứ tự đáp án vì có đáp án dạng "Cả A và B" / "Tất cả các ý trên".</p>' : ''}
+                ${(settings.shuffleA && !Array.isArray(q._perm) && Array.isArray(q.options) && q.options.some(o => isPositionalOption(optText(o)))) ? '<p class="text-xs text-slate-400 -mt-3"><i class="fa-solid fa-lock mr-1"></i>Câu này giữ nguyên thứ tự đáp án vì có đáp án dạng "Cả A và B" / "A hoặc B".</p>' : ''}
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             `;
 
