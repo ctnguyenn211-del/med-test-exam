@@ -103,6 +103,9 @@
         .dnd-after { box-shadow: 0 4px 0 0 #D6336C; }
         [data-dnd="exam"].dnd-before { box-shadow: -4px 0 0 0 #D6336C; }
         [data-dnd="exam"].dnd-after { box-shadow: 4px 0 0 0 #D6336C; }
+        @keyframes stickerPop { 0% { transform: scale(0.3) rotate(-12deg); opacity: 0; } 60% { transform: scale(1.25) rotate(8deg); opacity: 1; } 100% { transform: scale(1) rotate(0); } }
+        @keyframes stickerWiggle { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+        .sticker { display: inline-block; font-size: 4.5rem; line-height: 1; animation: stickerPop 0.6s ease-out, stickerWiggle 2.2s ease-in-out 0.6s infinite; }
     </style>
 </head>
 <body class="bg-[#FFF5F8] text-slate-800 font-sans antialiased min-h-screen flex flex-col">
@@ -211,6 +214,7 @@
                 <div>
                     <h2 class="text-2xl font-bold text-slate-900">Danh Sách Môn Học & Đề Thi</h2>
                     <p class="text-sm text-slate-500">Lựa chọn bài học để bắt đầu ôn tập. Tiến độ của bạn được lưu theo tài khoản.</p>
+                    <span id="study-today-chip" class="hidden inline-flex items-center gap-1 mt-2 text-xs bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-3 py-1 font-medium"></span>
                 </div>
                 <button onclick="openCustomTest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition shadow-sm flex items-center">
                     <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> Tạo Bài Kiểm Tra
@@ -323,7 +327,7 @@
 
     <!-- MODAL KẾT QUẢ NỘP BÀI -->
     <div id="modal-result" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center max-h-[92vh] overflow-y-auto">
             <div id="result-body"></div>
             <button id="btn-redo-wrong" onclick="redoWrong()" class="hidden w-full px-3 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium text-sm"></button>
             <button id="btn-next-exam" onclick="goNextExam()" class="hidden w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium text-sm truncate"></button>
@@ -1295,6 +1299,7 @@
         function startUserSync() {
             stopUserSync();
             Object.keys(syncedExamRevs).forEach(k => delete syncedExamRevs[k]);
+            resetStudyCache();
             const { onSnapshot } = window.fb;
             const uid = currentUser.uid;
             const mine = () => currentUser && currentUser.uid === uid;
@@ -1772,6 +1777,7 @@
         }
 
         function renderHome() {
+            ensureStudyToday().then(updateStudyChip).catch(logW);
             const container = document.getElementById('subjects-container');
             let html = '';
 
@@ -2500,7 +2506,9 @@
             return list;
         }
 
-        function reshuffleNow() {
+        // kind = 'q': chỉ đổi thứ tự câu hỏi (giữ nguyên thứ tự đáp án của từng câu)
+        // kind = 'a': chỉ đổi thứ tự đáp án (giữ nguyên vị trí các câu hỏi)
+        function reshuffleNow(kind) {
             if (!currentExam || examSubmitted || document.getElementById('tab-exam').classList.contains('hidden')) return;
             const src = currentExam.questions;
             const oldList = activeQuestions;
@@ -2514,12 +2522,18 @@
             oldList.forEach((q, i) => {
                 if (userAnswers[i] === undefined && src[q._src]) {
                     freeSlots.push(i);
-                    freeQs.push(makeActive(src[q._src], q._src));
+                    freeQs.push(q);
                 }
             });
-            if (settings.shuffleQ) shuffleArray(freeQs);
-            else freeQs.sort((a, b) => a._src - b._src);
-            freeSlots.forEach((slot, k) => { newList[slot] = freeQs[k]; });
+            if (kind === 'a') {
+                // Dựng lại đáp án của từng câu chưa làm, tại đúng vị trí cũ
+                freeSlots.forEach((slot, k) => { newList[slot] = makeActive(src[freeQs[k]._src], freeQs[k]._src); });
+            } else {
+                // Chỉ xáo vị trí các câu, giữ nguyên đáp án đã được sắp của từng câu
+                if (settings.shuffleQ) shuffleArray(freeQs);
+                else freeQs.sort((a, b) => a._src - b._src);
+                freeSlots.forEach((slot, k) => { newList[slot] = freeQs[k]; });
+            }
 
             activeQuestions = newList;
             unsureQuestions = {};
@@ -2536,7 +2550,7 @@
         //  BÀI LÀM DỞ: LƯU / KHÔI PHỤC (users/<uid>/progress/<idĐề>.session)
         // =====================================================================
         function activeStart() { if (!activeSince) activeSince = Date.now(); }
-        function activeStop() { if (activeSince) { activeMs += Date.now() - activeSince; activeSince = 0; } }
+        function activeStop() { if (activeSince) { activeMs += Date.now() - activeSince; activeSince = 0; flushStudy().catch(logW); } }
         function activeTotal() { return activeMs + (activeSince ? Date.now() - activeSince : 0); }
 
         function sessionSnapshot() {
@@ -2638,6 +2652,7 @@
         function resetExamRuntime() {
             examSubmitted = false;
             activeMs = 0;
+            studyFlushedMs = 0;
             activeSince = 0;
             sessionDirty = false;
             clearTimeout(saveSessionTimer);
@@ -3249,6 +3264,10 @@
             updateSubmitButton();
             updateMistakeBadge();
             showResultModal(result, prevBest);
+            flushStudy().then(() => ensureStudyToday()).then(sec => {
+                const el = document.getElementById('result-study');
+                if (el && sec) el.innerHTML = studyBadge(sec) + ' Hôm nay bạn đã học: ' + fmtDuration(sec);
+            }).catch(logW);
 
             if (currentUser && fbReady()) {
                 const { setDoc, doc, increment } = window.fb;
@@ -3265,6 +3284,104 @@
                 }
                 historyCache = null;
             }
+        }
+
+        // =====================================================================
+        //  THỜI GIAN HỌC HÔM NAY, NHẬN XÉT VÀ NHÃN DÁN
+        // =====================================================================
+        let studyTodaySec = 0, studyTodayDay = '', studyLoaded = null, studyFlushedMs = 0;
+        function resetStudyCache() { studyTodaySec = 0; studyTodayDay = ''; studyLoaded = null; }
+        async function ensureStudyToday() {
+            const day = todayKey();
+            if (studyTodayDay !== day) { studyTodayDay = day; studyTodaySec = 0; studyLoaded = null; }
+            if (!currentUser || !fbReady()) return studyTodaySec;
+            if (!studyLoaded) {
+                studyLoaded = (async () => {
+                    try {
+                        const snap = await window.fb.getDoc(uref('daily', day));
+                        studyTodaySec += snap.exists() ? (Number(snap.data().studySec) || 0) : 0;
+                    } catch (e) { logW(e); }
+                })();
+            }
+            await studyLoaded;
+            return studyTodaySec;
+        }
+        function studyBadge(sec) { return sec >= 7200 ? '🏆' : sec >= 3600 ? '🏅' : sec >= 1800 ? '🔥' : '📚'; }
+        function updateStudyChip() {
+            const chip = document.getElementById('study-today-chip');
+            if (!chip) return;
+            if (!studyTodaySec) { chip.classList.add('hidden'); return; }
+            chip.classList.remove('hidden');
+            chip.innerHTML = studyBadge(studyTodaySec) + ' Hôm nay bạn đã học: ' + fmtDuration(studyTodaySec);
+        }
+        // Ghi phần thời gian làm bài mới phát sinh vào ngày hôm nay
+        async function flushStudy() {
+            if (!currentUser || !fbReady()) return;
+            const delta = Math.floor((activeTotal() - studyFlushedMs) / 1000);
+            if (delta < 1) return;
+            studyFlushedMs += delta * 1000;
+            await ensureStudyToday();
+            studyTodaySec += delta;
+            updateStudyChip();
+            const day = todayKey();
+            window.fb.setDoc(uref('daily', day), { date: day, studySec: window.fb.increment(delta) }, { merge: true }).catch(logW);
+            if (dailyCache) {
+                const d = dailyCache[day] || (dailyCache[day] = { date: day, answered: 0, correct: 0 });
+                d.studySec = (d.studySec || 0) + delta;
+            }
+        }
+        setInterval(() => { if (activeSince) flushStudy().catch(logW); }, 60000);
+
+        const STICKERS = {
+            great: [['🏆', 'Đỉnh của chóp! Điểm số này xứng đáng được vỗ tay.'], ['🌟', 'Xuất sắc! Bạn đang làm rất tốt.'], ['🚀', 'Bay cao rồi! Giữ phong độ này nhé.'], ['🥳', 'Quá đã! Ăn mừng một chút đi nào.']],
+            good: [['😎', 'Làm tốt lắm! Thêm chút nữa là chạm mốc xuất sắc.'], ['💪', 'Vững vàng rồi, cố thêm một nấc nữa nhé.'], ['👏', 'Hay lắm! Kiến thức đang vào đầu rồi đó.'], ['🍀', 'Khá ổn, may mắn đang đứng về phía bạn.']],
+            ok: [['🙂', 'Đang đi đúng hướng, ôn lại vài câu sai là lên ngay.'], ['🌱', 'Hạt giống kiến thức đang nảy mầm, tưới thêm chút nữa nhé.'], ['🐢', 'Chậm mà chắc, rùa cũng về đích đó.'], ['☕', 'Nghỉ chút, uống ngụm nước rồi làm lại câu sai nào.']],
+            low: [['🤗', 'Không sao đâu, sai chính là lúc học nhanh nhất!'], ['🌈', 'Sau cơn mưa là cầu vồng, làm lại là sẽ khá hơn.'], ['🧠', 'Não đang tập thể dục, lần sau sẽ nhẹ nhàng hơn.'], ['🍵', 'Bình tĩnh nhé, xem lại đáp án rồi thử lần nữa.']]
+        };
+        function pickSticker(score, answered) {
+            if (!answered) return ['😴', 'Bài này chưa làm câu nào, quay lại khi bạn sẵn sàng nhé.'];
+            const g = score >= 9 ? STICKERS.great : score >= 7 ? STICKERS.good : score >= 5 ? STICKERS.ok : STICKERS.low;
+            return g[Math.floor(Math.random() * g.length)];
+        }
+
+        // Nhận xét dựa trên kết quả vừa làm
+        function buildFeedback(r, prevBest) {
+            const wrong = r.answered - r.correct, blank = r.total - r.answered;
+            const tips = [];
+            const good = [];
+            if (r.score >= 8) good.push('Điểm số tốt, nắm chắc phần lớn nội dung.');
+            if (prevBest != null && r.score > prevBest) good.push('Cao hơn kỷ lục trước (' + prevBest.toFixed(2) + ').');
+            else if (prevBest != null && r.score < prevBest - 0.5) tips.push('Thấp hơn điểm cao nhất của bạn (' + prevBest.toFixed(2) + '), thử ôn lại các câu sai rồi làm lại.');
+            const answeredIdx = Object.keys(userAnswers).map(Number);
+            const wrongQs = answeredIdx.filter(i => activeQuestions[i] && userAnswers[i] !== activeQuestions[i].correctAnswer).map(i => activeQuestions[i]);
+            if (wrong >= 3) {
+                const groups = {};
+                wrongQs.forEach(q => {
+                    const k = q.srcChapter ? [q.srcSubject, q.srcChapter].filter(Boolean).join(' › ') : (q.srcExam || '');
+                    if (k) groups[k] = (groups[k] || 0) + 1;
+                });
+                const top = Object.entries(groups).sort((a, b) => b[1] - a[1]);
+                if (top.length > 1) tips.push('Phần sai nhiều nhất: ' + top.slice(0, 2).map(([k, n]) => '<b>' + esc(k) + '</b> (' + n + ' câu)').join(', ') + '. Nên ôn lại phần này trước.');
+            }
+            if (wrong > 0) tips.push('Có ' + wrong + ' câu sai, đã được thêm vào sổ câu sai. Bấm "Làm lại câu sai" để luyện ngay khi còn nhớ.');
+            if (blank > 0) tips.push('Còn ' + blank + ' câu bỏ trống, bị tính là sai. Hãy trả lời hết, câu chưa chắc thì đánh dấu "Phân vân" rồi quay lại.');
+            const unsure = Object.keys(unsureQuestions).map(Number).filter(i => unsureQuestions[i] && activeQuestions[i]);
+            if (unsure.length) {
+                const uw = unsure.filter(i => userAnswers[i] !== undefined && userAnswers[i] !== activeQuestions[i].correctAnswer).length;
+                if (uw) tips.push('Trong các câu đánh dấu "Phân vân" có ' + uw + ' câu sai, đây là phần kiến thức còn lung lay.');
+            }
+            if (r.answered >= 5) {
+                const per = r.durationSec / r.answered;
+                if (per > 75) tips.push('Trung bình ' + Math.round(per) + ' giây mỗi câu, khá chậm. Thử đặt mục tiêu khoảng 45 giây mỗi câu.');
+                else if (per < 12 && r.score < 6) tips.push('Trung bình chỉ ' + Math.round(per) + ' giây mỗi câu mà điểm còn thấp. Đọc kỹ đề và các đáp án trước khi chọn.');
+                else if (per <= 60 && r.score >= 8) good.push('Tốc độ làm bài tốt (' + Math.round(per) + ' giây mỗi câu).');
+            }
+            if (!tips.length) tips.push(r.score >= 9 ? 'Chưa thấy điểm cần sửa. Hãy thử bài khó hơn hoặc ôn sổ câu sai.' : 'Tiếp tục luyện thêm để giữ phong độ.');
+            const li = (arr, icon, cls) => arr.map(t => `<li class="flex gap-2"><span class="${cls}">${icon}</span><span>${t}</span></li>`).join('');
+            return `<div class="text-left bg-slate-50 border border-slate-200 rounded-xl p-3 mt-3 text-xs text-slate-700 space-y-2">
+                <div class="font-bold text-slate-800"><i class="fa-solid fa-comment-dots text-[#D6336C] mr-1"></i>Nhận xét</div>
+                <ul class="space-y-1">${li(good, '✔', 'text-emerald-600')}${li(tips, '➜', 'text-[#D6336C]')}</ul>
+            </div>`;
         }
 
         function showResultModal(r, prevBest) {
@@ -3285,7 +3402,11 @@
                     <div class="bg-slate-100 rounded-xl p-2"><div class="font-bold text-slate-700">${r.total - r.answered}</div><div class="text-[11px] text-slate-500">Bỏ trống</div></div>
                 </div>
                 <p class="text-xs text-slate-400 mt-3"><i class="fa-regular fa-clock mr-1"></i>Thời gian làm: ${fmtDuration(r.durationSec)}</p>
+                <p id="result-study" class="text-xs text-amber-700 font-medium mt-1"></p>
+                ${buildFeedback(r, prevBest)}
             `;
+            const st = pickSticker(r.score, r.answered);
+            document.getElementById('result-body').insertAdjacentHTML('afterbegin', `<div class="mb-1"><span class="sticker">${st[0]}</span><p class="text-sm font-medium text-slate-700 mt-1">${st[1]}</p></div>`);
             const wrongCount = r.answered - r.correct;
             const redo = document.getElementById('btn-redo-wrong');
             redo.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Làm lại câu sai (' + wrongCount + ')';
@@ -3474,8 +3595,8 @@
 
         function toggleSettingShowAnswer(el) { settings.showAnswer = el.checked; saveSettings(); renderQuestion(); renderPalette(); updateStats(); updateMistakeBadge(); }
         function toggleSettingAutoNext(el) { settings.autoNext = el.checked; saveSettings(); }
-        function toggleShuffleQuestions(el) { settings.shuffleQ = el.checked; saveSettings(); reshuffleNow(); }
-        function toggleShuffleAnswers(el) { settings.shuffleA = el.checked; saveSettings(); reshuffleNow(); }
+        function toggleShuffleQuestions(el) { settings.shuffleQ = el.checked; saveSettings(); reshuffleNow('q'); }
+        function toggleShuffleAnswers(el) { settings.shuffleA = el.checked; saveSettings(); reshuffleNow('a'); }
 
         // =====================================================================
         //  ÔN CÂU SAI (gộp nhóm theo môn › chương › bài) - lưu trong tài khoản
