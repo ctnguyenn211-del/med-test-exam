@@ -303,18 +303,20 @@
                         </div>
                     </div>
 
-                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
-                        <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-list-ol mr-2 text-slate-600"></i> Mục lục</h4>
-                        <div id="question-palette" class="grid grid-cols-5 gap-2 max-h-64 overflow-y-auto p-1"></div>
-                    </div>
                 </div>
 
-                <div class="lg:col-span-3 space-y-6">
+                <div class="lg:col-span-2 space-y-6">
                     <div id="question-container" class="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-slate-100 space-y-6"></div>
                     <div class="fs-hide flex justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
                         <button onclick="prevQuestion()" id="btn-prev" title="Phím tắt: ←" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-arrow-left mr-2"></i> Câu trước</button>
                         <button onclick="markUnsure()" class="bg-[#EEF7FF] hover:bg-[#CDE6FB]/30 text-[#4FA3EC] border border-[#CDE6FB] px-5 py-2.5 rounded-xl font-medium text-sm transition">Phân vân</button>
                         <button onclick="nextOrFinish()" title="Phím tắt: → hoặc Enter" id="btn-next" class="bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center">Câu sau <i class="fa-solid fa-arrow-right ml-2"></i></button>
+                    </div>
+                </div>
+                <div class="fs-hide lg:col-span-1 lg:sticky lg:top-4 self-start">
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
+                        <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-list-ol mr-2 text-slate-600"></i> Mục lục</h4>
+                        <div id="question-palette" class="grid grid-cols-5 gap-2 max-h-[70vh] overflow-y-auto p-1"></div>
                     </div>
                 </div>
             </div>
