@@ -260,6 +260,8 @@
                 </div>
             </div>
 
+            <div id="plans-panel"></div>
+
             <div id="subjects-container" class="space-y-4"></div>
         </div>
 
@@ -386,6 +388,34 @@
     </div>
 
     <!-- TẠO BÀI KIỂM TRA TỰ CHỌN -->
+    <div id="modal-plan" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 id="plan-modal-title" class="text-lg font-bold text-slate-900"><i class="fa-solid fa-calendar-check text-[#4FA3EC] mr-2"></i> Thêm kỳ thi</h3>
+                <button onclick="closePlanModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="space-y-3 text-sm">
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">Môn thi</label>
+                    <select id="plan-subject" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#4FA3EC] bg-white"></select>
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">Tên kỳ thi <span class="text-slate-400 font-normal">(không bắt buộc)</span></label>
+                    <input id="plan-name" type="text" maxlength="60" placeholder="VD: Thi giữa kỳ Dược lý" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#4FA3EC]">
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">Ngày thi</label>
+                    <input id="plan-date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#4FA3EC]">
+                </div>
+                <p class="text-xs text-slate-500">Hệ thống sẽ chia đều số câu chưa học và số câu sai của môn này cho các ngày còn lại.</p>
+            </div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button onclick="closePlanModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">Hủy</button>
+                <button onclick="savePlan()" class="px-4 py-2 rounded-xl bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white text-sm font-semibold">Lưu</button>
+            </div>
+        </div>
+    </div>
+
     <div id="modal-custom" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
         <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
             <div class="flex justify-between items-center border-b pb-3">
@@ -1346,6 +1376,13 @@
                 if (isTabVisible('stats')) renderStats();
             }, handleUserSyncError));
 
+            userUnsubs.push(onSnapshot(ucol('plans'), snap => {
+                if (!mine()) return;
+                userPlans = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+                if (isTabVisible('home')) renderPlans();
+            }, handleUserSyncError));
+            watchToday();
+
             userUnsubs.push(onSnapshot(ucol('progress'), snap => {
                 if (!mine()) return;
                 userProgress = {};
@@ -1365,6 +1402,8 @@
         function stopUserSync() {
             userUnsubs.forEach(u => { try { u(); } catch (e) {} });
             userUnsubs = [];
+            if (todayUnsub) { try { todayUnsub(); } catch (e) {} todayUnsub = null; }
+            todayWatchDay = ''; todayStats = null; userPlans = [];
         }
 
         // Cài đặt lưu trong tài khoản -> đăng nhập máy nào cũng giống nhau
@@ -1391,12 +1430,13 @@
         }
 
         // Ghi nhận 1 câu trả lời vào thống kê ngày + tổng
-        function recordAnswer(isRight) {
+        function recordAnswer(isRight, q) {
             if (!currentUser || !fbReady()) return;
             const { setDoc, increment, serverTimestamp } = window.fb;
             const day = todayKey();
             setDoc(uref('daily', day), { date: day, answered: increment(1), correct: increment(isRight ? 1 : 0) }, { merge: true }).catch(logW);
             setDoc(uref(), { totalAnswered: increment(1), totalCorrect: increment(isRight ? 1 : 0), lastActiveAt: serverTimestamp() }, { merge: true }).catch(logW);
+            try { recordPlanProgress(q, isRight); } catch (e) { logW(e); }
             if (dailyCache) {
                 const d = dailyCache[day] || (dailyCache[day] = { date: day, answered: 0, correct: 0 });
                 d.answered++; if (isRight) d.correct++;
@@ -1809,8 +1849,210 @@
             return null;
         }
 
+        // =====================================================================
+        //  KẾ HOẠCH ÔN THI (đếm ngược + chia câu mỗi ngày, kiểu Anki)
+        //  users/<uid>/plans/<id>        -> { name, date:'YYYY-MM-DD', subjectId }
+        //  users/<uid>/daily/<ngày>.plan -> { [subjectId]: { n: câu mới, r: câu học lại, rr: học lại đúng } }
+        // =====================================================================
+        let userPlans = [];
+        let todayStats = null;
+        let todayUnsub = null;
+        let todayWatchDay = '';
+
+        function watchToday() {
+            if (!currentUser || !fbReady()) return;
+            const day = todayKey();
+            if (todayWatchDay === day && todayUnsub) return;
+            if (todayUnsub) { try { todayUnsub(); } catch (e) {} todayUnsub = null; }
+            todayWatchDay = day; todayStats = null;
+            const uid = currentUser.uid;
+            try {
+                todayUnsub = window.fb.onSnapshot(uref('daily', day), snap => {
+                    if (!currentUser || currentUser.uid !== uid) return;
+                    todayStats = snap.exists() ? snap.data() : null;
+                    if (isTabVisible('home')) renderPlans();
+                }, logW);
+            } catch (e) { logW(e); }
+        }
+        setInterval(() => {
+            if (currentUser && todayWatchDay && todayWatchDay !== todayKey()) { watchToday(); if (isTabVisible('home')) renderPlans(); }
+        }, 60000);
+
+        // Ghi nhận câu vừa làm vào kế hoạch của môn tương ứng
+        function recordPlanProgress(q, isRight) {
+            if (!q || !userPlans.length) return;
+            const review = examMode === 'mistakes';
+            let eId = q.srcExamId || (examMode === 'exam' && currentExamRef ? currentExamRef.eId : '');
+            let sId = '';
+            if (eId) { const loc = findExamById(eId); if (loc) sId = loc.s.id; }
+            if (!sId && q.srcSubject) { const sj = (appData.subjects || []).find(x => x.name === q.srcSubject); if (sj) sId = sj.id; }
+            if (!sId) return;
+            if (!userPlans.some(pl => pl.subjectId === sId)) return;
+            const stat = {};
+            if (review) { stat.r = window.fb.increment(1); if (isRight) stat.rr = window.fb.increment(1); }
+            else {
+                const pr = eId ? userProgress[eId] : null;
+                if (pr && pr.attempts > 0) return; // làm lại đề đã hoàn thành: không tính là câu mới
+                stat.n = window.fb.increment(1);
+            }
+            const day = todayKey();
+            window.fb.setDoc(uref('daily', day), { date: day, plan: { [sId]: stat } }, { merge: true }).catch(logW);
+        }
+
+        function planDaysLeft(plan) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(plan.date || '');
+            if (!m) return null;
+            const t = new Date(); t.setHours(0, 0, 0, 0);
+            const d = new Date(+m[1], +m[2] - 1, +m[3]);
+            return Math.round((d - t) / 86400000);
+        }
+
+        function planMetrics(plan) {
+            const sj = (appData.subjects || []).find(x => x.id === plan.subjectId);
+            const daysLeft = planDaysLeft(plan);
+            const out = { sj, daysLeft, totalQ: 0, learnedQ: 0, totalExams: 0, unlearnedExams: 0, mistakes: 0 };
+            if (!sj) return out;
+            const ids = new Set();
+            (sj.chapters || []).forEach(c => (c.exams || []).forEach(e => {
+                const q = e.qCount || 0; if (q <= 0) return;
+                ids.add(e.id);
+                out.totalQ += q; out.totalExams++;
+                const pr = userProgress[e.id];
+                if (pr && pr.attempts > 0) out.learnedQ += q;
+                else {
+                    out.unlearnedExams++;
+                    const a = pr && pr.session && pr.session.answers ? Object.keys(pr.session.answers).length : 0;
+                    out.learnedQ += Math.min(q, a);
+                }
+            }));
+            out.unlearnedQ = out.totalQ - out.learnedQ;
+            out.mistakes = userMistakes.filter(m => m.srcExamId ? ids.has(m.srcExamId) : m.srcSubject === sj.name).length;
+            const t = (todayStats && todayStats.plan && todayStats.plan[sj.id]) || {};
+            out.doneNew = Number(t.n) || 0; out.doneRev = Number(t.r) || 0; out.doneRevRight = Number(t.rr) || 0;
+            out.studyDays = Math.max(1, daysLeft == null ? 1 : daysLeft);
+            out.goalNew = Math.ceil((out.unlearnedQ + out.doneNew) / out.studyDays);
+            out.goalRev = Math.ceil((out.mistakes + out.doneRevRight) / out.studyDays);
+            out.goalExams = Math.ceil(out.unlearnedExams / out.studyDays);
+            out.leftNew = Math.max(0, out.goalNew - out.doneNew);
+            out.leftRev = Math.max(0, out.goalRev - out.doneRev);
+            return out;
+        }
+
+        function fmtPlanDate(ds) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ds || '');
+            if (!m) return ds || '';
+            const d = new Date(+m[1], +m[2] - 1, +m[3]);
+            return ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][d.getDay()] + ', ' + m[3] + '/' + m[2] + '/' + m[1];
+        }
+
+        function renderPlans() {
+            const el = document.getElementById('plans-panel');
+            if (!el) return;
+            if (!currentUser) { el.innerHTML = ''; return; }
+            watchToday();
+            const plans = userPlans.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+            const stat = (label, value, sub, cls) => `<div class="rounded-xl border border-[#CDE6FB] bg-[#EEF7FF] px-3 py-2 text-center">
+                <div class="text-[11px] text-slate-500 font-medium">${label}</div>
+                <div class="text-xl font-extrabold ${cls || 'text-slate-800'}">${value}</div>
+                <div class="text-[10px] text-slate-400">${sub}</div></div>`;
+            let html = `<div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="font-bold text-slate-900 text-lg"><i class="fa-solid fa-calendar-check text-[#4FA3EC] mr-2"></i>Kế hoạch ôn thi</h3>
+                    <button onclick="openPlanModal()" class="bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white px-3 py-1.5 rounded-xl text-sm font-medium"><i class="fa-solid fa-plus mr-1"></i> Thêm kỳ thi</button>
+                </div>`;
+            if (!plans.length) {
+                html += `<p class="text-sm text-slate-500">Chưa có kỳ thi nào. Thêm môn thi và ngày thi để xem đếm ngược và số câu cần học mỗi ngày.</p>`;
+            }
+            plans.forEach(pl => {
+                const m = planMetrics(pl);
+                const nm = esc(pl.name || (m.sj ? 'Thi ' + m.sj.name : 'Kỳ thi'));
+                let big, bigCls = 'text-[#2F8FEA]';
+                if (m.daysLeft == null) big = '—';
+                else if (m.daysLeft > 0) { big = m.daysLeft; if (m.daysLeft <= 7) bigCls = 'text-rose-500'; else if (m.daysLeft <= 14) bigCls = 'text-amber-500'; }
+                else if (m.daysLeft === 0) { big = 'Hôm nay'; bigCls = 'text-rose-500'; }
+                else { big = 'Đã qua'; bigCls = 'text-slate-400'; }
+                const unit = m.daysLeft > 0 ? 'ngày nữa thi' : (m.daysLeft === 0 ? 'là ngày thi!' : (m.daysLeft == null ? '' : Math.abs(m.daysLeft) + ' ngày trước'));
+                html += `<div class="rounded-2xl border border-[#CDE6FB] p-4 space-y-3">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <div class="text-center min-w-[84px]"><div class="text-3xl font-extrabold leading-none ${bigCls}">${big}</div><div class="text-[11px] text-slate-500 mt-1">${unit}</div></div>
+                        <div class="flex-1 min-w-[180px]">
+                            <div class="font-bold text-slate-900">${nm}</div>
+                            <div class="text-xs text-slate-500">${m.sj ? esc(m.sj.name) : '<span class="text-rose-500">Môn học đã bị xóa</span>'} · ${esc(fmtPlanDate(pl.date))}</div>
+                        </div>
+                        <div class="flex gap-1 text-slate-400">
+                            <button onclick="openPlanModal('${esc(pl.id)}')" class="p-2 hover:text-[#4FA3EC]" title="Sửa"><i class="fa-solid fa-pen"></i></button>
+                            <button onclick="deletePlan('${esc(pl.id)}')" class="p-2 hover:text-rose-500" title="Xóa"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                    </div>`;
+                if (m.sj && m.totalQ > 0) {
+                    const pct = Math.round(m.learnedQ / m.totalQ * 100);
+                    html += `<div>
+                        <div class="flex justify-between text-xs text-slate-500 mb-1"><span>Đã học ${m.learnedQ}/${m.totalQ} câu (${pct}%)</span><span>${m.totalExams - m.unlearnedExams}/${m.totalExams} bài</span></div>
+                        <div class="h-2 rounded-full bg-[#DDEFFE] overflow-hidden"><div class="h-full rounded-full bg-[#4FA3EC]" style="width:${pct}%"></div></div>
+                    </div>`;
+                    if (m.daysLeft != null && m.daysLeft >= 0) {
+                        const doneAll = m.leftNew === 0 && m.leftRev === 0;
+                        html += `<div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            ${stat('Câu mới còn lại', m.unlearnedQ, '≈ ' + m.goalNew + ' câu / ngày', 'text-[#2F8FEA]')}
+                            ${stat('Học lại (sổ câu sai)', m.mistakes, '≈ ' + m.goalRev + ' câu / ngày', 'text-amber-600')}
+                            ${stat('Bài chưa học', m.unlearnedExams, '≈ ' + m.goalExams + ' bài / ngày')}
+                            ${stat('Hôm nay đã làm', m.doneNew + m.doneRev, m.doneNew + ' mới · ' + m.doneRev + ' học lại', 'text-emerald-600')}
+                        </div>
+                        <div class="text-sm rounded-xl px-3 py-2 ${doneAll ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                            ${doneAll ? '<i class="fa-solid fa-circle-check mr-1"></i> Hoàn thành chỉ tiêu hôm nay!' : '<i class="fa-solid fa-bullseye mr-1"></i> Hôm nay còn cần: <b>' + m.leftNew + '</b> câu mới' + ' và <b>' + m.leftRev + '</b> câu học lại'}
+                            ${m.daysLeft === 0 ? '' : ' <span class="text-xs opacity-70">(chia đều cho ' + m.studyDays + ' ngày, tính cả hôm nay)</span>'}
+                        </div>`;
+                    }
+                } else if (m.sj) {
+                    html += `<p class="text-xs text-slate-500">Môn này chưa có đề nào để tính kế hoạch.</p>`;
+                }
+                html += `</div>`;
+            });
+            html += `</div>`;
+            el.innerHTML = html;
+        }
+
+        let planEditId = '';
+        function openPlanModal(id) {
+            if (!currentUser) { showAuthScreen(); return; }
+            const subjects = appData.subjects || [];
+            if (!subjects.length) return alert('Chưa có môn học nào để lập kế hoạch.');
+            const pl = id ? userPlans.find(x => x.id === id) : null;
+            planEditId = pl ? pl.id : '';
+            document.getElementById('plan-modal-title').innerHTML = '<i class="fa-solid fa-calendar-check text-[#4FA3EC] mr-2"></i> ' + (pl ? 'Sửa kỳ thi' : 'Thêm kỳ thi');
+            document.getElementById('plan-subject').innerHTML = subjects.map(sj => `<option value="${esc(sj.id)}" ${pl && pl.subjectId === sj.id ? 'selected' : ''}>${esc(sj.name)}</option>`).join('');
+            document.getElementById('plan-name').value = pl ? (pl.name || '') : '';
+            const dt = document.getElementById('plan-date');
+            dt.min = todayKey();
+            dt.value = pl ? (pl.date || '') : '';
+            document.getElementById('modal-plan').classList.remove('hidden');
+        }
+        function closePlanModal() { document.getElementById('modal-plan').classList.add('hidden'); }
+        async function savePlan() {
+            if (!currentUser || !fbReady()) return alert('Chưa kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+            const subjectId = document.getElementById('plan-subject').value;
+            const date = document.getElementById('plan-date').value;
+            const name = document.getElementById('plan-name').value.trim().slice(0, 60);
+            if (!subjectId) return alert('Hãy chọn môn thi.');
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return alert('Hãy chọn ngày thi.');
+            if (!planEditId && userPlans.length >= 20) return alert('Tối đa 20 kỳ thi. Hãy xóa bớt kỳ thi cũ.');
+            const id = planEditId || ('p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+            try {
+                await window.fb.setDoc(uref('plans', id), { name, date, subjectId, updatedAt: Date.now() }, { merge: true });
+                closePlanModal();
+                toast('Đã lưu kỳ thi.');
+            } catch (e) { toast('Không lưu được: ' + explainError(e), 'error'); }
+        }
+        async function deletePlan(id) {
+            const pl = userPlans.find(x => x.id === id);
+            if (!pl || !confirm('Xóa kỳ thi "' + (pl.name || 'này') + '"?')) return;
+            try { await window.fb.deleteDoc(uref('plans', id)); }
+            catch (e) { toast('Không xóa được: ' + explainError(e), 'error'); }
+        }
+
         function renderHome() {
             ensureStudyToday().then(updateStudyChip).catch(logW);
+            renderPlans();
             const container = document.getElementById('subjects-container');
             let html = '';
 
@@ -3104,7 +3346,7 @@
             const q = activeQuestions[currentQuestionIndex];
             const isRight = optIdx === q.correctAnswer;
 
-            recordAnswer(isRight);
+            recordAnswer(isRight, q);
             if (!isRight) saveMistake(q, optText(q.options[optIdx]));
             else markMistakeRight(q);
             markDirty();
