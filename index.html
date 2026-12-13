@@ -3370,6 +3370,9 @@
 
             if (settings.autoNext && currentQuestionIndex < activeQuestions.length - 1) {
                 setTimeout(() => nextQuestion(), 400);
+            } else if (settings.autoNext && isLastQuestion() && activeQuestions.length && Object.keys(userAnswers).length >= activeQuestions.length) {
+                // Làm xong câu cuối và không còn câu nào bỏ sót: tự nộp bài, xem kết quả
+                setTimeout(() => { if (!examSubmitted && examViewActive && isLastQuestion()) submitExam(false, true); }, 700);
             }
         }
 
@@ -3408,6 +3411,20 @@
             else document.body.classList.toggle('nav-hidden', y > lastScrollY);
             lastScrollY = y;
         }, { passive: true });
+
+        // Admin: Ctrl+Delete xóa câu đang xem, Ctrl+E sửa câu đang xem
+        document.addEventListener('keydown', e => {
+            const isDel = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'Delete' || e.key === 'Del');
+            const isEdit = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'e' || e.key === 'E');
+            if (!isDel && !isEdit) return;
+            if (!isAdmin || !examViewActive || examMode !== 'exam' || !currentExamRef) return;
+            const t = e.target;
+            if (t && (t.isContentEditable || (t.matches && t.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')))) return;
+            if (document.querySelector('[id^="modal-"].fixed:not(.hidden), #auth-screen:not(.hidden), #access-screen:not(.hidden), #busy-overlay:not(.hidden)')) return;
+            e.preventDefault();
+            if (e.repeat) return;
+            if (isDel) deleteCurrentQuestion(); else openEditQuestionModal();
+        });
 
         // Phím tắt: mũi tên trái / phải để chuyển câu, Enter qua câu, 1-4 để chọn đáp án A-D
         document.addEventListener('keydown', e => {
@@ -3491,7 +3508,9 @@
             if (!btn.dataset.html) btn.dataset.html = btn.innerHTML;
             btn.innerHTML = !isLastQuestion() ? btn.dataset.html
                 : examSubmitted ? 'Về trang chủ <i class="fa-solid fa-house ml-2"></i>'
-                : 'Nộp bài <i class="fa-solid fa-paper-plane ml-2"></i>';
+                : (activeQuestions.length && Object.keys(userAnswers).length >= activeQuestions.length)
+                    ? 'Nộp bài &amp; xem kết quả <i class="fa-solid fa-flag-checkered ml-2"></i>'
+                    : 'Nộp bài <i class="fa-solid fa-paper-plane ml-2"></i>';
             btn.title = !isLastQuestion() ? 'Phím tắt: → hoặc Enter' : 'Phím tắt: Enter';
             btn.disabled = false;
             btn.classList.remove('opacity-50', 'cursor-not-allowed');
