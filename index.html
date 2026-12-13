@@ -2824,8 +2824,21 @@
         // =====================================================================
         //  BÀI LÀM DỞ: LƯU / KHÔI PHỤC (users/<uid>/progress/<idĐề>.session)
         // =====================================================================
-        function activeStart() { if (!activeSince) activeSince = Date.now(); }
-        function activeStop() { if (activeSince) { activeMs += Date.now() - activeSince; activeSince = 0; flushStudy().catch(logW); } }
+        // Chỉ tính thời gian thực sự làm đề: đang ở màn hình làm bài, chưa nộp, và có thao tác trong 90 giây gần nhất
+        const IDLE_LIMIT_MS = 90000;
+        let lastActAt = Date.now();
+        function activeStart() { if (!activeSince && !examSubmitted && document.visibilityState !== 'hidden') { activeSince = Date.now(); lastActAt = activeSince; } }
+        function activeStop(at) { if (activeSince) { activeMs += Math.max(0, (at || Date.now()) - activeSince); activeSince = 0; flushStudy().catch(logW); } }
+        function noteActivity() {
+            lastActAt = Date.now();
+            if (!activeSince && examViewActive && !examSubmitted) activeStart();
+        }
+        ['keydown', 'mousedown', 'mousemove', 'touchstart', 'wheel', 'scroll'].forEach(ev => window.addEventListener(ev, noteActivity, { passive: true, capture: true }));
+        setInterval(() => {
+            if (!activeSince) return;
+            if (examSubmitted || !examViewActive) activeStop();
+            else if (Date.now() - lastActAt > IDLE_LIMIT_MS) activeStop(lastActAt);
+        }, 5000);
         function activeTotal() { return activeMs + (activeSince ? Date.now() - activeSince : 0); }
 
         function sessionSnapshot() {
