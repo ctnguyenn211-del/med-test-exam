@@ -4614,13 +4614,14 @@ function stopUsersWatch() { if (usersUnsub) { usersUnsub(); usersUnsub = null; }
 function renderUsers() {
   const el = $('tab-users');
   const pend = allUsers.filter(isPending);
-  const list = usersFilter === 'pending' ? pend : usersFilter === 'approved' ? allUsers.filter(u => u.approved === true) : usersFilter === 'rejected' ? allUsers.filter(u => u.rejected && u.approved !== true) : allUsers;
+  const visibleUsers = allUsers.filter(u => !(u.rejected && u.approved !== true));
+  const list = usersFilter === 'pending' ? pend : usersFilter === 'approved' ? allUsers.filter(u => u.approved === true) : allUsers.filter(u => !(u.rejected && u.approved !== true));
   list.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
   const tab = (k, t) => `<button onclick="setUserFilter('${k}')" class="px-3 py-1.5 rounded-lg text-sm font-medium ${usersFilter === k ? 'bg-[#4FA3EC] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">${t}</button>`;
   let h = `<div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-3">
     <div class="flex flex-wrap justify-between items-center gap-3"><div><h2 class="text-2xl font-bold text-slate-900">Quản lý người dùng</h2><p class="text-sm text-slate-500">Duyệt tài khoản mới và gỡ thiết bị cũ (mỗi tài khoản tối đa ${MAX_DEVICES} thiết bị).</p></div>
     ${pend.length ? `<button onclick="approveAllPending()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium"><i class="fa-solid fa-check-double mr-1"></i> Duyệt tất cả (${pend.length})</button>` : ''}</div>
-    <div class="flex flex-wrap gap-2">${tab('pending', 'Chờ duyệt (' + pend.length + ')')}${tab('approved', 'Đã duyệt')}${tab('rejected', 'Bị từ chối')}${tab('all', 'Tất cả (' + allUsers.length + ')')}</div></div>`;
+    <div class="flex flex-wrap gap-2">${tab('pending', 'Chờ duyệt (' + pend.length + ')')}${tab('approved', 'Đã duyệt')}${tab('all', 'Tất cả (' + visibleUsers.length + ')')}</div></div>`;
   if (!list.length) h += '<div class="bg-white p-8 rounded-2xl text-center text-slate-400">Không có tài khoản nào.</div>';
   list.forEach(u => {
     const me = currentUser && u._id === currentUser.uid;
@@ -4631,7 +4632,7 @@ function renderUsers() {
       <div class="flex flex-wrap justify-between items-start gap-2">
         <div class="min-w-0"><div class="font-bold text-slate-900 flex items-center gap-2 flex-wrap">${esc(u.displayName || '(chưa đặt tên)')} ${st}${me ? ' <span class="text-[11px] text-slate-400">(bạn)</span>' : ''}</div>
         <div class="text-xs text-slate-500">${esc(u.email || '')} · Đăng ký: ${esc(since)}</div></div>
-        <div class="flex gap-2">${u.approved === true ? '' : `<button onclick="approveUser('${u._id}')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">Duyệt</button>`}
+        <div class="flex gap-2">${u.approved === true ? `<button onclick="viewUserProgress('${u._id}')" class="text-xs bg-[#4FA3EC] hover:bg-[#3A8EDB] text-white px-3 py-1.5 rounded-lg font-medium"><i class="fa-solid fa-chart-line mr-1"></i>Xem tiến độ</button>` : `<button onclick="approveUser('${u._id}')" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">Duyệt</button>`}
         ${(!me && u.approved !== true && !u.rejected) || (!me && u.approved === true) ? `<button onclick="rejectUser('${u._id}')" class="text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg font-medium">${u.approved === true ? 'Khóa' : 'Từ chối'}</button>` : ''}</div>
       </div>
       <div class="text-xs"><div class="text-slate-500 mb-1"><i class="fa-solid fa-mobile-screen mr-1"></i>Thiết bị (${dk.length}/${MAX_DEVICES})</div>
@@ -4661,6 +4662,79 @@ window.approveAllPending = async () => {
     await batchCommit(p.map(u => b => b.set(doc(db, USERS, u._id), { approved: true, rejected: false, approvedAt: Date.now(), approvedBy: currentUser.uid }, { merge: true })));
     toast('Đã duyệt ' + p.length + ' tài khoản.');
   } catch (e) { alert('Duyệt thất bại: ' + explainError(e)); } finally { hideBusy(); }
+};
+
+// ---------- Admin: xem tiến độ làm bài của người dùng ----------
+window.viewUserProgress = async function (uid) {
+  if (!isAdmin) return;
+  const u = allUsers.find(x => x._id === uid); if (!u) return;
+  let m = $('modal-userprog');
+  if (!m) {
+    document.body.insertAdjacentHTML('beforeend', '<div id="modal-userprog" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4"><div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-4"><div class="flex justify-between items-center border-b pb-3"><h3 id="userprog-title" class="text-lg font-bold text-slate-900"></h3><button onclick="document.getElementById(\'modal-userprog\').classList.add(\'hidden\')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button></div><div id="userprog-body" class="text-sm space-y-4"></div></div></div>');
+    m = $('modal-userprog');
+  }
+  $('userprog-title').innerHTML = '<i class="fa-solid fa-chart-line text-[#4FA3EC] mr-2"></i>Tiến độ: ' + esc(u.displayName || u.email || uid);
+  $('userprog-body').innerHTML = '<p class="text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải...</p>';
+  m.classList.remove('hidden');
+  try {
+    const { db, collection, getDocs, query, where } = window.fb;
+    const sub = n => collection(db, USERS, uid, n);
+    const since = (() => { const d = new Date(); d.setDate(d.getDate() - 13); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+    const [pg, dl, ms, pl] = await Promise.all([
+      getDocs(sub('progress')), getDocs(query(sub('daily'), where('date', '>=', since))),
+      getDocs(sub('mistakes')), getDocs(sub('plans'))
+    ]);
+    const prog = {}; pg.docs.forEach(d => { prog[d.id] = d.data(); });
+    const daily = {}; dl.docs.forEach(d => { daily[d.id] = d.data(); });
+    const plans = pl.docs.map(d => d.data());
+    const tA = Number(u.totalAnswered) || 0, tC = Number(u.totalCorrect) || 0;
+    const last = u.lastActiveAt && u.lastActiveAt.toDate ? u.lastActiveAt.toDate().toLocaleString('vi-VN') : '—';
+    const tile = (l, v, c) => `<div class="rounded-xl border border-[#CDE6FB] bg-[#EEF7FF] px-3 py-2 text-center"><div class="text-[11px] text-slate-500">${l}</div><div class="text-lg font-extrabold ${c || 'text-slate-800'}">${v}</div></div>`;
+    let h = `<div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+      ${tile('Tổng câu đã làm', tA, 'text-[#2F8FEA]')}
+      ${tile('Tỉ lệ đúng', tA ? Math.round(tC / tA * 100) + '%' : '—', 'text-emerald-600')}
+      ${tile('Số lần nộp bài', Number(u.totalAttempts) || 0)}
+      ${tile('Câu trong sổ câu sai', ms.size, 'text-amber-600')}
+    </div>
+    <div class="text-xs text-slate-500">Hoạt động gần nhất: <b>${esc(last)}</b></div>`;
+    if (plans.length) {
+      h += '<div><div class="font-bold text-slate-800 mb-1">Kỳ thi đã đặt</div><ul class="space-y-1 text-xs">' + plans.sort((a, b) => String(a.date).localeCompare(String(b.date))).map(p => {
+        const sj = (appData.subjects || []).find(x => x.id === p.subjectId);
+        const dd = typeof planDaysLeft === 'function' ? planDaysLeft(p) : null;
+        return `<li class="flex justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5"><span>${esc(p.name || (sj ? 'Thi ' + sj.name : 'Kỳ thi'))} · ${esc(sj ? sj.name : '?')}</span><span>${esc(p.date || '')}${dd != null ? (dd > 0 ? ' · còn ' + dd + ' ngày' : dd === 0 ? ' · hôm nay' : ' · đã qua') : ''}</span></li>`;
+      }).join('') + '</ul></div>';
+    }
+    // 14 ngày gần nhất
+    let rows = '';
+    for (let i = 0; i < 14; i++) {
+      const d = dayKeyOffset(-i), r = daily[d] || {};
+      const a = Number(r.answered) || 0, c = Number(r.correct) || 0, st = Number(r.studySec) || 0;
+      rows += `<tr class="${a || st ? '' : 'text-slate-300'} border-t border-slate-100"><td class="py-1 pr-3">${d.slice(8)}/${d.slice(5, 7)}</td><td class="pr-3">${a}</td><td class="pr-3">${a ? Math.round(c / a * 100) + '%' : '—'}</td><td>${st ? fmtDuration(st) : '—'}</td></tr>`;
+    }
+    h += `<div><div class="font-bold text-slate-800 mb-1">14 ngày gần nhất</div><table class="w-full text-xs text-left"><thead class="text-slate-500"><tr><th class="py-1">Ngày</th><th>Số câu</th><th>Đúng</th><th>Thời gian học</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    // Theo môn
+    h += '<div class="space-y-2"><div class="font-bold text-slate-800">Tiến độ theo môn</div>';
+    (appData.subjects || []).forEach(sj => {
+      let tot = 0, done = 0; let list = '';
+      (sj.chapters || []).forEach(c => (c.exams || []).forEach(e => {
+        tot++;
+        const pr = prog[e.id];
+        const inprog = pr && pr.session && pr.session.answers ? Object.keys(pr.session.answers).length : 0;
+        let st;
+        if (pr && pr.attempts > 0) { done++; st = `<span class="text-emerald-600 font-semibold">Đã làm ${pr.attempts} lần · cao nhất ${(Number(pr.bestScore) || 0).toFixed(2)}</span>${pr.lastAt ? ' · ' + new Date(pr.lastAt).toLocaleDateString('vi-VN') : ''}`; }
+        else if (inprog) st = `<span class="text-amber-600">Đang làm dở ${inprog}/${e.qCount || '?'} câu</span>`;
+        else st = '<span class="text-slate-300">Chưa làm</span>';
+        list += `<li class="flex justify-between gap-3 border-t border-slate-100 py-1"><span class="truncate">${esc(c.chapterName || '')} › ${esc(e.title)}</span><span class="shrink-0">${st}</span></li>`;
+      }));
+      if (!tot) return;
+      const pct = Math.round(done / tot * 100);
+      h += `<details class="border border-slate-200 rounded-xl px-3 py-2"><summary class="cursor-pointer flex justify-between items-center gap-3"><span class="font-semibold text-slate-700">${esc(sj.name)}</span><span class="text-xs text-slate-500">${done}/${tot} bài (${pct}%)</span></summary><ul class="text-xs mt-2">${list}</ul></details>`;
+    });
+    h += '</div>';
+    $('userprog-body').innerHTML = h;
+  } catch (e) {
+    $('userprog-body').innerHTML = '<p class="text-rose-600">Không tải được dữ liệu: ' + esc(explainError(e)) + '</p><p class="text-xs text-slate-500">Nếu báo thiếu quyền, hãy kiểm tra luật Firestore cho phép Admin đọc users/{uid}/...</p>';
+  }
 };
 
 injectUI();
