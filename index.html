@@ -3670,6 +3670,24 @@
                 const top = Object.entries(groups).sort((a, b) => b[1] - a[1]);
                 if (top.length > 1) tips.push('Phần sai nhiều nhất: ' + top.slice(0, 2).map(([k, n]) => '<b>' + esc(k) + '</b> (' + n + ' câu)').join(', ') + '. Nên ôn lại phần này trước.');
             }
+            // Vị trí các câu sai trong đề
+            const wrongIdx = answeredIdx.filter(i => activeQuestions[i] && userAnswers[i] !== activeQuestions[i].correctAnswer).sort((x, y) => x - y);
+            if (wrongIdx.length && wrongIdx.length <= 15) tips.push('Các câu sai trong đề: <b>' + wrongIdx.map(i => i + 1).join(', ') + '</b>. Xem lại giải thích của từng câu.');
+            // Câu bị sai lặp lại nhiều lần (đếm theo sổ câu sai)
+            const repeat = wrongIdx.map(i => {
+                const q = activeQuestions[i];
+                const m = userMistakes.find(x => x._id === (q._id || mistakeId(q.questionText)));
+                return { q, n: Math.max(1, m ? Number(m.wrongCount) || 1 : 1) };
+            }).filter(x => x.n >= 2).sort((x, y) => y.n - x.n);
+            if (repeat.length) {
+                const cut = t => { t = plainText(String(t || '')).replace(/\s+/g, ' '); return t.length > 90 ? t.slice(0, 90) + '…' : t; };
+                const heavy = repeat.filter(x => x.n >= 3);
+                const items = repeat.slice(0, 5).map(x => '<li>“' + esc(cut(x.q.questionText)) + '” <b class="' + (x.n >= 3 ? 'text-rose-600' : 'text-amber-600') + '">sai ' + x.n + ' lần</b></li>').join('');
+                tips.push((heavy.length
+                    ? '<b class="text-rose-600">Có ' + heavy.length + ' câu bạn đã sai từ 3 lần trở lên</b>, đây là lỗ hổng kiến thức cần học lại thật kỹ (đọc lại bài, ghi chú ý chính, rồi làm lại câu này):'
+                    : 'Có ' + repeat.length + ' câu bạn đã sai từ 2 lần, nên học lại để không mất điểm ở những câu này:')
+                    + '<ul class="list-disc pl-5 mt-1 space-y-0.5">' + items + '</ul>' + (repeat.length > 5 ? '<span class="opacity-70">… và ' + (repeat.length - 5) + ' câu khác, xem trong Sổ câu sai (số lần sai hiển thị ở mỗi câu).</span>' : ''));
+            }
             if (wrong > 0) tips.push('Có ' + wrong + ' câu sai, đã được thêm vào sổ câu sai. Bấm "Làm lại câu sai" để luyện ngay khi còn nhớ.');
             if (blank > 0) tips.push('Còn ' + blank + ' câu bỏ trống, bị tính là sai. Hãy trả lời hết, câu chưa chắc thì đánh dấu "Phân vân" rồi quay lại.');
             const unsure = Object.keys(unsureQuestions).map(Number).filter(i => unsureQuestions[i] && activeQuestions[i]);
