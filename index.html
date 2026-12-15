@@ -192,36 +192,35 @@
 
     <!-- Navbar -->
     <header class="bg-[#4FA3EC] text-white shadow-md sticky top-0 z-50">
-        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-2">
-            <div class="flex items-center space-x-3 cursor-pointer" onclick="switchTab('home')">
-                <div class="bg-white text-[#4FA3EC] p-2 rounded-xl font-bold text-xl shadow shrink-0">
+        <div class="max-w-7xl mx-auto px-4 py-1.5 flex flex-wrap justify-between items-center gap-x-2 gap-y-1">
+            <div class="flex items-center space-x-2 cursor-pointer" onclick="switchTab('home')">
+                <div class="bg-white text-[#4FA3EC] w-8 h-8 flex items-center justify-center rounded-lg font-bold text-base shadow shrink-0">
                     <i class="fa-solid fa-stethoscope"></i>
                 </div>
                 <div>
-                    <h1 class="font-bold text-lg leading-tight">VMU TestExam Pro</h1>
-                    <p class="text-xs text-[#CDE6FB]">Hệ thống luyện đề thi y khoa trực tuyến</p>
+                    <h1 class="font-bold text-base leading-tight">VMU TestExam Pro</h1>
                 </div>
             </div>
-            <nav class="flex items-center flex-wrap gap-2 md:gap-3">
-                <button onclick="switchTab('home')" id="nav-home" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-[#3A8EDB] transition"><i class="fa-solid fa-house mr-1"></i> Trang chủ</button>
-                <button onclick="switchTab('mistakes')" id="nav-mistakes" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#3A8EDB] transition relative"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Ôn câu sai <span id="badge-mistakes" class="ml-1 bg-[#3A8EDB] text-white text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>
-                <button onclick="switchTab('stats')" id="nav-stats" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#3A8EDB] transition"><i class="fa-solid fa-chart-line mr-1"></i> Thống kê</button>
+            <nav class="flex items-center flex-wrap gap-1 md:gap-1.5">
+                <button onclick="switchTab('home')" id="nav-home" class="px-2.5 py-1 rounded-lg text-[13px] font-medium bg-[#3A8EDB] transition"><i class="fa-solid fa-house mr-1"></i> Trang chủ</button>
+                <button onclick="switchTab('mistakes')" id="nav-mistakes" class="px-2.5 py-1 rounded-lg text-[13px] font-medium hover:bg-[#3A8EDB] transition relative"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Ôn câu sai <span id="badge-mistakes" class="ml-1 bg-[#3A8EDB] text-white text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>
+                <button onclick="switchTab('stats')" id="nav-stats" class="px-2.5 py-1 rounded-lg text-[13px] font-medium hover:bg-[#3A8EDB] transition"><i class="fa-solid fa-chart-line mr-1"></i> Thống kê</button>
 
                 <!-- Trạng thái đồng bộ -->
-                <div class="flex items-center space-x-2 bg-[#2F78C0]/50 px-3 py-1.5 rounded-xl border border-[#CDE6FB]/40 text-xs" title="Trạng thái đồng bộ với máy chủ">
+                <div class="flex items-center space-x-1.5 bg-[#2F78C0]/50 px-2 py-1 rounded-lg border border-[#CDE6FB]/40 text-[11px]" title="Trạng thái đồng bộ với máy chủ">
                     <i id="sync-icon" class="fa-solid fa-cloud text-slate-200"></i>
                     <span id="sync-text">Đang kết nối...</span>
                 </div>
 
                 <!-- Tài khoản -->
-                <button onclick="openProfileModal()" class="flex items-center gap-2 bg-[#2F78C0]/50 hover:bg-[#2F78C0] px-2.5 py-1.5 rounded-xl border border-[#CDE6FB]/40 text-sm transition" title="Tài khoản của bạn">
-                    <span id="user-avatar" class="w-6 h-6 rounded-full bg-white text-[#4FA3EC] font-bold text-xs flex items-center justify-center">?</span>
-                    <span id="nav-username" class="font-medium max-w-[130px] truncate">Khách</span>
+                <button onclick="openProfileModal()" class="flex items-center gap-1.5 bg-[#2F78C0]/50 hover:bg-[#2F78C0] px-2 py-1 rounded-lg border border-[#CDE6FB]/40 text-[13px] transition" title="Tài khoản của bạn">
+                    <span id="user-avatar" class="w-5 h-5 rounded-full bg-white text-[#4FA3EC] font-bold text-xs flex items-center justify-center">?</span>
+                    <span id="nav-username" class="font-medium max-w-[90px] truncate">Khách</span>
                     <span id="admin-badge" class="hidden bg-amber-400 text-amber-950 text-[10px] font-bold px-1.5 py-0.5 rounded">ADMIN</span>
                 </button>
 
                 <div class="relative group hidden" id="admin-data-menu">
-                    <button class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#3A8EDB] transition"><i class="fa-solid fa-database mr-1"></i> Dữ liệu</button>
+                    <button class="px-2.5 py-1 rounded-lg text-[13px] font-medium hover:bg-[#3A8EDB] transition"><i class="fa-solid fa-database"></i><span class="hidden xl:inline ml-1">Dữ liệu</span></button>
                     <div class="absolute right-0 mt-1 w-48 bg-white text-slate-700 rounded-lg shadow-xl py-2 hidden group-hover:block border border-slate-100 z-50">
                         <button onclick="exportBackup()" class="w-full text-left px-4 py-2 text-sm hover:bg-[#EEF7FF] hover:text-[#4FA3EC] flex items-center"><i class="fa-solid fa-download mr-2 text-[#4FA3EC]"></i> Xuất dữ liệu (JSON)</button>
                         <label class="w-full text-left px-4 py-2 text-sm hover:bg-[#EEF7FF] hover:text-[#4FA3EC] flex items-center cursor-pointer">
@@ -4539,7 +4538,7 @@ function injectUI() {
     '<div id="access-screen" class="fixed inset-0 z-[85] bg-[#EEF7FF] flex items-center justify-center hidden p-4 overflow-y-auto">' +
     '<div id="access-body" class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-7 space-y-4 border border-[#CDE6FB]/40 text-center"></div></div>');
   $('nav-stats').insertAdjacentHTML('afterend',
-    '<button onclick="switchTab(\'users\')" id="nav-users" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#3A8EDB] transition"><i class="fa-solid fa-users mr-1"></i> Người dùng <span id="badge-pending" class="ml-1 bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>');
+    '<button onclick="switchTab(\'users\')" id="nav-users" class="hidden px-2.5 py-1 rounded-lg text-[13px] font-medium hover:bg-[#3A8EDB] transition"><i class="fa-solid fa-users mr-1"></i> Người dùng <span id="badge-pending" class="ml-1 bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>');
   document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="tab-users" class="hidden space-y-6"></div>');
 }
 function gateHtml(state, msg) {
@@ -4687,7 +4686,7 @@ function renderUsers() {
   const visibleUsers = allUsers.filter(u => !(u.rejected && u.approved !== true));
   const list = usersFilter === 'pending' ? pend : usersFilter === 'approved' ? allUsers.filter(u => u.approved === true) : allUsers.filter(u => !(u.rejected && u.approved !== true));
   list.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
-  const tab = (k, t) => `<button onclick="setUserFilter('${k}')" class="px-3 py-1.5 rounded-lg text-sm font-medium ${usersFilter === k ? 'bg-[#4FA3EC] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">${t}</button>`;
+  const tab = (k, t) => `<button onclick="setUserFilter('${k}')" class="px-2.5 py-1 rounded-lg text-[13px] font-medium ${usersFilter === k ? 'bg-[#4FA3EC] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">${t}</button>`;
   let h = `<div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-3">
     <div class="flex flex-wrap justify-between items-center gap-3"><div><h2 class="text-2xl font-bold text-slate-900">Quản lý người dùng</h2><p class="text-sm text-slate-500">Duyệt tài khoản mới và gỡ thiết bị cũ (mỗi tài khoản tối đa ${MAX_DEVICES} thiết bị).</p></div>
     ${pend.length ? `<button onclick="approveAllPending()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-medium"><i class="fa-solid fa-check-double mr-1"></i> Duyệt tất cả (${pend.length})</button>` : ''}</div>
