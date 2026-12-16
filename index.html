@@ -2592,6 +2592,11 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             const chapSelectVal = document.getElementById('modal-select-chapter').value;
             const newChapInput = (document.getElementById('modal-input-new-chapter').value || '').trim();
 
+            await importExamItems(subj, items, chapSelectVal, newChapInput, false);
+        }
+
+        async function importExamItems(subj, items, chapSelectVal, newChapInput, fromDrop) {
+            const sId = subj.id;
             const plan = [];
             const planChapterIds = {};
             const planExamKeys = {};
@@ -2634,7 +2639,10 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
 
                     let chapterName;
                     let chapterId = null;
-                    if (isFolder) {
+                    if (items[i].chapterName) {
+                        chapterName = items[i].chapterName;
+                        chapterId = items[i].chapterId || null;
+                    } else if (isFolder) {
                         const pathParts = file.webkitRelativePath ? file.webkitRelativePath.split('/') : [fileName];
                         chapterName = pathParts.length > 1 ? pathParts[pathParts.length - 2].replace(/[_]/g, ' ').trim() : "Chương 1";
                     } else if (chapSelectVal === "NEW") {
@@ -2708,10 +2716,27 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                     });
                 });
 
-                document.getElementById('modal-input-text').value = '';
-                document.getElementById('modal-input-text-title').value = '';
+                if (!fromDrop) {
+                    document.getElementById('modal-input-text').value = '';
+                    document.getElementById('modal-input-text-title').value = '';
+                }
                 closeCreateExamModal();
                 hideBusy();
+                if (fromDrop) {
+                    // Mở sẵn môn và chương vừa nhập để thấy đề ngay
+                    homeSel = sId;
+                    const s = appData.subjects.find(x => x.id === sId);
+                    plan.forEach(p => {
+                        const ch = s && s.chapters.find(c => c.id === p.chapterId || c.chapterName.toLowerCase() === p.chapterName.toLowerCase());
+                        if (ch) collapsedChapters[sId + '__' + ch.id] = false;
+                    });
+                    renderHome();
+                    if (!skipped.length) {
+                        const names = [...new Set(plan.map(p => p.chapterName))].join(', ');
+                        const count = plan.reduce((n, p) => n + p.qCount, 0);
+                        return toast('Đã thêm ' + plan.length + ' đề (' + count + ' câu) vào ' + names);
+                    }
+                }
                 let okMsg = 'Thành công! Đã nhập ' + plan.length + ' bài học.';
                 if (skipped.length) okMsg += '\n\nBị bỏ qua:\n- ' + skipped.join('\n- ');
                 alert(okMsg);
@@ -2723,6 +2748,168 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 hideBusy();
             }
         }
+
+        // =====================================================================
+        //  KÉO THẢ FILE WORD ĐỂ NHẬP ĐỀ NGAY (Admin)
+        // =====================================================================
+        const DEFAULT_DROP_CHAPTER = 'Bài mới';
+        let fileDropBusy = false;
+        let fileDropMark = null;
+        let fileDropTimer = null;
+
+        const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+        const isShown = id => { const el = document.getElementById(id); return !!el && el.offsetParent !== null; };
+        const openModal = () => document.querySelector('div.fixed[id^="modal-"]:not(.hidden)');
+
+        // Xác định nơi thả: bài (chương) hoặc môn đang trỏ vào, nếu không thì môn đang mở
+        function fileDropTarget(e) {
+            const el = e.target && e.target.closest ? e.target.closest('#subjects-container [data-dnd]') : null;
+            const chapEl = el && el.closest('[data-dnd="chapter"]');
+            if (chapEl) return { el: chapEl, sId: chapEl.dataset.s, cId: chapEl.dataset.c };
+            if (el && el.dataset.dnd === 'subject') return { el: el, sId: el.dataset.s, cId: null };
+            return { el: null, sId: homeSel, cId: null };
+        }
+
+        function fileDropBlocker() {
+            if (!isAdmin) return 'Chỉ Admin mới được thêm đề.';
+            if (fileDropBusy) return 'Đang nhập đề, vui lòng đợi.';
+            const m = openModal();
+            if (m && m.id !== 'modal-exam') return 'Hãy đóng cửa sổ đang mở rồi kéo file vào.';
+            if (!m && !isShown('subjects-container')) return 'Hãy về trang chủ rồi kéo file vào.';
+            return '';
+        }
+
+        function clearFileDrop() {
+            clearTimeout(fileDropTimer);
+            if (fileDropMark) fileDropMark.classList.remove('dnd-into');
+            fileDropMark = null;
+            const hint = document.getElementById('file-drop-hint');
+            if (hint) hint.classList.add('hidden');
+        }
+
+        function showFileDrop(e) {
+            let hint = document.getElementById('file-drop-hint');
+            if (!hint) {
+                hint = document.createElement('div');
+                hint.id = 'file-drop-hint';
+                hint.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 z-[95] pointer-events-none px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold text-white text-center max-w-[90vw]';
+                document.body.appendChild(hint);
+            }
+            const blocked = fileDropBlocker();
+            const t = fileDropTarget(e);
+            const inModal = !!openModal();
+            const subj = appData.subjects.find(x => x.id === t.sId);
+            const chap = subj && subj.chapters.find(c => c.id === t.cId);
+            let text = blocked;
+            if (!text) {
+                if (inModal) text = 'Thả để nhập vào môn và chương đang chọn';
+                else if (!subj) text = 'Hãy tạo môn học trước';
+                else text = 'Thả để thêm đề vào ' + subj.name + (chap ? ' › ' + chap.chapterName : '');
+            }
+            hint.textContent = text;
+            hint.style.background = blocked ? '#e11d48' : '#4C6E53';
+            const mark = (!blocked && !inModal) ? t.el : null;
+            if (fileDropMark !== mark) {
+                if (fileDropMark) fileDropMark.classList.remove('dnd-into');
+                if (mark) mark.classList.add('dnd-into');
+                fileDropMark = mark;
+            }
+        }
+
+        // Đọc cả folder được kéo vào (giữ tên folder làm tên chương)
+        async function walkEntry(entry, folder, out) {
+            if (entry.isFile) {
+                const file = await new Promise((ok, no) => entry.file(ok, no));
+                out.push({ file: file, folder: folder });
+            } else if (entry.isDirectory) {
+                const reader = entry.createReader();
+                for (;;) {
+                    const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+                    if (!batch.length) break;
+                    for (const child of batch) await walkEntry(child, entry.name, out);
+                }
+            }
+        }
+
+        async function collectDroppedFiles(dt) {
+            // Phải lấy entry/file ngay, trước lệnh await đầu tiên
+            const sources = Array.from(dt.items || [])
+                .filter(i => i.kind === 'file')
+                .map(i => ({ entry: i.webkitGetAsEntry ? i.webkitGetAsEntry() : null, file: i.getAsFile() }));
+            if (!sources.length) return Array.from(dt.files || []).map(f => ({ file: f, folder: '' }));
+            const out = [];
+            for (const src of sources) {
+                if (src.entry) await walkEntry(src.entry, '', out);
+                else if (src.file) out.push({ file: src.file, folder: '' });
+            }
+            return out;
+        }
+
+        async function handleFileDrop(e) {
+            const blocked = fileDropBlocker();
+            if (blocked) return toast(blocked, 'error');
+            const inModal = !!openModal();
+            const target = fileDropTarget(e);
+            fileDropBusy = true;
+            try {
+                const all = await collectDroppedFiles(e.dataTransfer);
+                const docs = all.filter(x => x.file.name.toLowerCase().endsWith('.docx') && !x.file.name.startsWith('~$'));
+                if (!docs.length) return toast('Chỉ nhận file .docx. File .doc cũ hãy mở bằng Word rồi lưu lại thành .docx.', 'error');
+                if (!requireWrite()) return;
+
+                const sId = inModal ? document.getElementById('modal-select-subject').value : target.sId;
+                const subj = appData.subjects.find(x => x.id === sId);
+                if (!subj) return toast('Hãy tạo môn học trước rồi kéo file vào.', 'error');
+
+                let chapSel = 'NEW', newChap = '';
+                if (inModal) {
+                    chapSel = document.getElementById('modal-select-chapter').value;
+                    newChap = document.getElementById('modal-input-new-chapter').value.trim();
+                }
+                const onChap = !inModal && subj.chapters.find(c => c.id === target.cId);
+
+                const items = docs.map(x => {
+                    const item = { file: x.file, isFolder: false };
+                    const title = x.file.name.replace(/\.[^/.]+$/, '');
+                    if (x.folder) {
+                        item.chapterName = x.folder.replace(/_/g, ' ').trim();
+                    } else if (onChap) {
+                        item.chapterName = onChap.chapterName;
+                        item.chapterId = onChap.id;
+                    } else if (!inModal) {
+                        // Đề trùng tên đã có thì cập nhật tại chỗ; môn chỉ có 1 chương thì vào chương đó
+                        const same = subj.chapters.find(c => c.exams.some(ex => ex.title === title));
+                        const ch = same || (subj.chapters.length === 1 ? subj.chapters[0] : null);
+                        item.chapterName = ch ? ch.chapterName : DEFAULT_DROP_CHAPTER;
+                        if (ch) item.chapterId = ch.id;
+                    }
+                    return item;
+                });
+
+                await importExamItems(subj, items, chapSel, newChap, true);
+            } catch (err) {
+                console.error(err);
+                hideBusy();
+                alert('Nhập đề thất bại: ' + explainError(err));
+            } finally {
+                fileDropBusy = false;
+            }
+        }
+
+        window.addEventListener('dragover', e => {
+            if (!hasFiles(e)) return;
+            e.preventDefault();   // ngăn trình duyệt tự mở file
+            e.dataTransfer.dropEffect = fileDropBlocker() ? 'none' : 'copy';
+            showFileDrop(e);
+            clearTimeout(fileDropTimer);
+            fileDropTimer = setTimeout(clearFileDrop, 250);
+        });
+        window.addEventListener('drop', e => {
+            if (!hasFiles(e)) return;
+            e.preventDefault();
+            clearFileDrop();
+            handleFileDrop(e);
+        });
 
         // =====================================================================
         //  WORD (HTML) -> VĂN BẢN CÓ ĐÁNH DẤU ĐỊNH DẠNG
