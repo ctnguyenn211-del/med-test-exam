@@ -1997,16 +1997,15 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             if (!currentUser) { el.innerHTML = ''; return; }
             watchToday();
             const plans = userPlans.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-            const stat = (label, value, sub, cls) => `<div class="rounded-2xl border border-[#E3ECDE] bg-[#F0F5EC] px-2 py-1.5 text-center">
-                <div class="text-[11px] text-slate-500 font-medium">${label}</div>
-                <div class="text-lg font-extrabold ${cls || 'text-slate-800'}">${value}</div>
-                <div class="text-[10px] text-slate-400">${sub}</div></div>`;
-            let html = `<div class="bg-white rounded-3xl border border-[#E3ECDE] px-4 py-3 space-y-3" style="box-shadow:0 6px 18px -12px rgba(95,132,102,.45)">
+            const stat = (label, value, sub, cls) => `<div class="rounded-xl border border-[#E3ECDE] bg-[#F0F5EC] px-3 py-1.5 flex items-center justify-between gap-2">
+                <div class="min-w-0"><div class="text-[11px] text-slate-600 font-medium truncate">${label}</div><div class="text-[10px] text-slate-400 truncate">${sub}</div></div>
+                <div class="text-lg font-extrabold leading-none ${cls || 'text-slate-800'}">${value}</div></div>`;
+            let html = `<div class="bg-white rounded-3xl border border-[#E3ECDE] px-4 py-2.5 space-y-2" style="box-shadow:0 6px 18px -12px rgba(95,132,102,.45)">
                 <div class="flex flex-wrap items-center gap-2">
-                    <h3 class="font-bold text-slate-800 text-xl flex items-center"><i class="fa-solid fa-calendar-check text-[#5F8466] text-2xl mr-3"></i>Kế hoạch ôn thi</h3>
-                    <span id="study-today-chip" class="hidden inline-flex items-center gap-2 text-base bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-5 py-2 font-semibold"></span>
+                    <h3 class="font-bold text-slate-800 text-lg flex items-center"><i class="fa-solid fa-calendar-check text-[#5F8466] text-xl mr-2.5"></i>Kế hoạch ôn thi</h3>
+                    <span id="study-today-chip" class="hidden inline-flex items-center gap-1.5 text-sm bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-3.5 py-1 font-semibold"></span>
                     ${plans.length ? '' : '<span class="text-sm text-slate-500">Chưa có kỳ thi nào</span>'}
-                    <button onclick="openPlanModal()" title="Thêm môn thi và ngày thi để xem đếm ngược và số câu cần học mỗi ngày" class="ml-auto inline-flex items-center bg-[#5F8466] hover:bg-[#4C6E53] text-white px-6 py-2.5 rounded-full text-sm font-bold shadow-sm transition"><i class="fa-solid fa-plus mr-2"></i> Thêm kỳ thi</button>
+                    <button onclick="openPlanModal()" title="Thêm môn thi và ngày thi để xem đếm ngược và số câu cần học mỗi ngày" class="ml-auto inline-flex items-center bg-[#5F8466] hover:bg-[#4C6E53] text-white px-4 py-1.5 rounded-full text-sm font-bold shadow-sm transition"><i class="fa-solid fa-plus mr-2"></i> Thêm kỳ thi</button>
                 </div>`;
             if (!plans.length) {
                 /* trạng thái trống: chỉ hiện một hàng gọn ở trên */
@@ -2054,16 +2053,16 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                     // ----- Bên phải: 4 ô thống kê (cố định, luôn hiện) -----
                     let right = '';
                     if (hasStats) {
-                        right = `<div class="grid grid-cols-2 gap-2">
+                        right = `<div class="grid grid-cols-2 gap-2" title="${m.daysLeft === 0 ? '' : 'Chia đều cho ' + m.studyDays + ' ngày, tính cả hôm nay'}">
                                 ${stat('Câu mới còn lại', m.unlearnedQ, '≈ ' + m.goalNew + ' câu / ngày', 'text-[#486A4F]')}
                                 ${stat('Học lại (sổ câu sai)', m.mistakes, '≈ ' + m.goalRev + ' câu / ngày', 'text-amber-600')}
                                 ${stat('Bài chưa học', m.unlearnedExams, '≈ ' + m.goalExams + ' bài / ngày')}
                                 ${stat('Hôm nay đã làm', m.doneNew + m.doneRev, m.doneNew + ' mới · ' + m.doneRev + ' học lại', 'text-emerald-600')}
                             </div>
-                            ${m.daysLeft === 0 ? '' : '<p class="text-[11px] text-slate-400 mt-1.5">Chia đều cho ' + m.studyDays + ' ngày, tính cả hôm nay.</p>'}`;
+                            `;
                     }
-                    html += `<div class="py-3 last:pb-0 flex flex-col lg:flex-row gap-4 lg:items-center">
-                        <div class="min-w-0 space-y-2 ${right ? 'lg:basis-1/2' : 'lg:max-w-[640px] lg:flex-1'}">${left}</div>
+                    html += `<div class="py-2 last:pb-0 flex flex-col lg:flex-row gap-3 lg:items-center">
+                        <div class="min-w-0 space-y-1.5 ${right ? 'lg:basis-1/2' : 'lg:max-w-[640px] lg:flex-1'}">${left}</div>
                         ${right ? `<div class="min-w-0 lg:basis-1/2">${right}</div>` : ''}
                     </div>`;
                 });
