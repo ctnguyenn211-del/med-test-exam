@@ -2019,15 +2019,16 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 plans.forEach(pl => {
                     const m = planMetrics(pl);
                     const nm = esc(pl.name || (m.sj ? 'Thi ' + m.sj.name : 'Kỳ thi'));
-                    const open = !!planOpen[pl.id];
                     let big, bigCls = 'text-[#486A4F]';
                     if (m.daysLeft == null) big = '—';
                     else if (m.daysLeft > 0) { big = m.daysLeft; if (m.daysLeft <= 7) bigCls = 'text-rose-500'; else if (m.daysLeft <= 14) bigCls = 'text-amber-600'; }
                     else if (m.daysLeft === 0) { big = 0; bigCls = 'text-rose-500'; }
                     else { big = '—'; bigCls = 'text-slate-400'; }
                     const unit = m.daysLeft == null ? '' : (m.daysLeft > 0 ? 'ngày nữa thi' : (m.daysLeft === 0 ? 'là ngày thi!' : 'đã qua'));
-                    html += `<div class="grow ${open ? 'basis-full' : 'basis-[340px] max-w-[640px]'} bg-white rounded-3xl border border-[#E3ECDE] px-4 py-3 space-y-2" style="box-shadow:0 6px 18px -12px rgba(95,132,102,.45)">
-                        <div class="flex items-center gap-3">
+                    const hasStats = m.sj && m.totalQ > 0 && m.daysLeft != null && m.daysLeft >= 0;
+
+                    // ----- Bên trái: thông tin kỳ thi -----
+                    let left = `<div class="flex items-center gap-3">
                             <div class="w-[4.5rem] shrink-0 text-center rounded-2xl bg-[#F0F5EC] py-1.5"><div class="text-2xl font-extrabold leading-none ${bigCls}">${big}</div><div class="text-[10px] text-slate-500 mt-0.5 leading-tight">${unit}</div></div>
                             <div class="min-w-0 flex-1">
                                 <div class="font-bold text-slate-900 truncate">${nm}</div>
@@ -2036,34 +2037,39 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                             <div class="flex items-center text-slate-400 shrink-0">
                                 <button onclick="openPlanModal('${esc(pl.id)}')" class="p-1.5 hover:text-[#5F8466]" title="Sửa"><i class="fa-solid fa-pen text-xs"></i></button>
                                 <button onclick="deletePlan('${esc(pl.id)}')" class="p-1.5 hover:text-rose-500" title="Xóa"><i class="fa-solid fa-trash text-xs"></i></button>
-                                <button onclick="togglePlanDetail('${esc(pl.id)}')" class="p-1.5 hover:text-[#5F8466]" title="${open ? 'Thu gọn' : 'Xem chi tiết'}"><i class="fa-solid fa-chevron-${open ? 'up' : 'down'} text-xs"></i></button>
                             </div>
                         </div>`;
                     if (m.sj && m.totalQ > 0) {
                         const pct = Math.round(m.learnedQ / m.totalQ * 100);
-                        html += `<div>
+                        left += `<div>
                             <div class="flex justify-between text-[11px] text-slate-500 mb-1"><span>Đã học ${m.learnedQ}/${m.totalQ} câu (${pct}%)</span><span>${m.totalExams - m.unlearnedExams}/${m.totalExams} bài</span></div>
                             <div class="h-1.5 rounded-full bg-[#E3ECDE] overflow-hidden"><div class="h-full rounded-full bg-[#5F8466]" style="width:${pct}%"></div></div>
                         </div>`;
                         if (m.daysLeft != null && m.daysLeft >= 0) {
                             const doneAll = m.leftNew === 0 && m.leftRev === 0;
-                            html += `<div class="text-xs rounded-xl px-3 py-1.5 ${doneAll ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                            left += `<div class="text-xs rounded-xl px-3 py-1.5 ${doneAll ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
                                 ${doneAll ? '<i class="fa-solid fa-circle-check mr-1"></i> Hoàn thành chỉ tiêu hôm nay!' : '<i class="fa-solid fa-bullseye mr-1"></i> Hôm nay còn cần: <b>' + m.leftNew + '</b> câu mới và <b>' + m.leftRev + '</b> câu học lại'}
                             </div>`;
-                            if (open) {
-                                html += `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                                    ${stat('Câu mới còn lại', m.unlearnedQ, '≈ ' + m.goalNew + ' câu / ngày', 'text-[#486A4F]')}
-                                    ${stat('Học lại (sổ câu sai)', m.mistakes, '≈ ' + m.goalRev + ' câu / ngày', 'text-amber-600')}
-                                    ${stat('Bài chưa học', m.unlearnedExams, '≈ ' + m.goalExams + ' bài / ngày')}
-                                    ${stat('Hôm nay đã làm', m.doneNew + m.doneRev, m.doneNew + ' mới · ' + m.doneRev + ' học lại', 'text-emerald-600')}
-                                </div>
-                                ${m.daysLeft === 0 ? '' : '<p class="text-[11px] text-slate-400">Chia đều cho ' + m.studyDays + ' ngày, tính cả hôm nay.</p>'}`;
-                            }
                         }
                     } else if (m.sj) {
-                        html += `<p class="text-xs text-slate-500">Môn này chưa có đề nào để tính kế hoạch.</p>`;
+                        left += `<p class="text-xs text-slate-500">Môn này chưa có đề nào để tính kế hoạch.</p>`;
                     }
-                    html += `</div>`;
+
+                    // ----- Bên phải: 4 ô thống kê (cố định, luôn hiện) -----
+                    let right = '';
+                    if (hasStats) {
+                        right = `<div class="grid grid-cols-2 gap-2">
+                                ${stat('Câu mới còn lại', m.unlearnedQ, '≈ ' + m.goalNew + ' câu / ngày', 'text-[#486A4F]')}
+                                ${stat('Học lại (sổ câu sai)', m.mistakes, '≈ ' + m.goalRev + ' câu / ngày', 'text-amber-600')}
+                                ${stat('Bài chưa học', m.unlearnedExams, '≈ ' + m.goalExams + ' bài / ngày')}
+                                ${stat('Hôm nay đã làm', m.doneNew + m.doneRev, m.doneNew + ' mới · ' + m.doneRev + ' học lại', 'text-emerald-600')}
+                            </div>
+                            ${m.daysLeft === 0 ? '' : '<p class="text-[11px] text-slate-400 mt-1.5">Chia đều cho ' + m.studyDays + ' ngày, tính cả hôm nay.</p>'}`;
+                    }
+                    html += `<div class="basis-full bg-white rounded-3xl border border-[#E3ECDE] px-4 py-3 flex flex-col lg:flex-row gap-4 lg:items-center" style="box-shadow:0 6px 18px -12px rgba(95,132,102,.45)">
+                        <div class="min-w-0 space-y-2 ${right ? 'lg:basis-1/2' : 'lg:max-w-[640px] lg:flex-1'}">${left}</div>
+                        ${right ? `<div class="min-w-0 lg:basis-1/2">${right}</div>` : ''}
+                    </div>`;
                 });
                 html += `</div>`;
             }
