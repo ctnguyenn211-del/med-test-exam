@@ -138,7 +138,9 @@
         body input.peer + div::after { box-shadow: 0 1px 3px rgba(0,0,0,.25); border-color: transparent; }
 
         /* ===== Xanh rêu · cute ===== */
-        body { background-image: linear-gradient(160deg, #F1F6ED 0%, #E4EDDF 100%); background-attachment: fixed; }
+        body { background-color: #EEF4E9;
+            background-image: radial-gradient(circle at 10% 6%, rgba(255,255,255,.95) 0, rgba(255,255,255,0) 36%), radial-gradient(circle at 92% 94%, rgba(204,224,196,.9) 0, rgba(204,224,196,0) 40%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cg fill='%2395B58D' fill-opacity='.24'%3E%3Cpath d='M0 0C0-14 12-20 22-18C24-6 14 8 0 0Z' transform='translate(26 46) rotate(-20)'/%3E%3Cpath d='M0 0C0-14 12-20 22-18C24-6 14 8 0 0Z' transform='translate(138 150) rotate(150)'/%3E%3Cpath d='M0 0C0-10 9-15 16-13C18-4 10 6 0 0Z' transform='translate(168 70) rotate(40)'/%3E%3Cpath d='M0 9C-12-1-14-11-7-15C-3-17 0-14 0-10C0-14 4-17 8-15C15-11 13-1 0 9Z' transform='translate(120 40)'/%3E%3Cpath d='M0-10L2.6-2.6L10 0L2.6 2.6L0 10L-2.6 2.6L-10 0L-2.6-2.6Z' transform='translate(62 130)'/%3E%3Cpath d='M0-7L1.8-1.8L7 0L1.8 1.8L0 7L-1.8 1.8L-7 0L-1.8-1.8Z' transform='translate(176 176)'/%3E%3Ccircle cx='92' cy='84' r='3.2'/%3E%3Ccircle cx='18' cy='150' r='2.6'/%3E%3Ccircle cx='170' cy='22' r='2.4'/%3E%3Ccircle cx='100' cy='182' r='2.2'/%3E%3C/g%3E%3C/svg%3E");
+            background-size: auto, auto, 200px 200px; background-attachment: fixed, fixed, scroll; }
         body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
             background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 200'%3E%3Cg fill='%23A8C3A0' fill-opacity='.38'%3E%3Cpath d='M60 200 C58 140 62 80 70 10' stroke='%23A8C3A0' stroke-opacity='.5' stroke-width='3' fill='none'/%3E%3Cellipse cx='42' cy='150' rx='20' ry='9' transform='rotate(-35 42 150)'/%3E%3Cellipse cx='84' cy='125' rx='20' ry='9' transform='rotate(35 84 125)'/%3E%3Cellipse cx='40' cy='95' rx='19' ry='8.5' transform='rotate(-35 40 95)'/%3E%3Cellipse cx='86' cy='68' rx='19' ry='8.5' transform='rotate(35 86 68)'/%3E%3Cellipse cx='50' cy='38' rx='17' ry='8' transform='rotate(-35 50 38)'/%3E%3C/g%3E%3C/svg%3E") no-repeat left -34px top 110px / 150px auto, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 200'%3E%3Cg fill='%23A8C3A0' fill-opacity='.38'%3E%3Cpath d='M60 200 C58 140 62 80 70 10' stroke='%23A8C3A0' stroke-opacity='.5' stroke-width='3' fill='none'/%3E%3Cellipse cx='42' cy='150' rx='20' ry='9' transform='rotate(-35 42 150)'/%3E%3Cellipse cx='84' cy='125' rx='20' ry='9' transform='rotate(35 84 125)'/%3E%3Cellipse cx='40' cy='95' rx='19' ry='8.5' transform='rotate(-35 40 95)'/%3E%3Cellipse cx='86' cy='68' rx='19' ry='8.5' transform='rotate(35 86 68)'/%3E%3Cellipse cx='50' cy='38' rx='17' ry='8' transform='rotate(-35 50 38)'/%3E%3C/g%3E%3C/svg%3E") no-repeat right -40px bottom 10px / 190px auto; }
 header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-image: none; background-color: #5F8466; box-shadow: 0 6px 18px -10px rgba(61, 90, 67, 0.65); }
@@ -2005,9 +2007,9 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 <div class="text-[10px] text-slate-400">${sub}</div></div>`;
             let html = `<div class="${plans.length ? 'space-y-2' : 'bg-white/70 rounded-2xl px-4 py-2.5'}">
                 <div class="flex flex-wrap items-center gap-2">
-                    <h3 class="font-bold text-slate-800 text-sm flex items-center"><i class="fa-solid fa-calendar-check text-[#5F8466] mr-2"></i>Kế hoạch ôn thi</h3>
-                    <span id="study-today-chip" class="hidden inline-flex items-center gap-1 text-xs bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-3 py-1 font-medium"></span>
-                    ${plans.length ? '' : '<span class="text-xs text-slate-500">Chưa có kỳ thi nào</span>'}
+                    <h3 class="font-bold text-slate-800 text-xl flex items-center"><i class="fa-solid fa-calendar-check text-[#5F8466] text-2xl mr-3"></i>Kế hoạch ôn thi</h3>
+                    <span id="study-today-chip" class="hidden inline-flex items-center gap-2 text-base bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-5 py-2 font-semibold"></span>
+                    ${plans.length ? '' : '<span class="text-sm text-slate-500">Chưa có kỳ thi nào</span>'}
                     <button onclick="openPlanModal()" title="Thêm môn thi và ngày thi để xem đếm ngược và số câu cần học mỗi ngày" class="ml-auto inline-flex items-center bg-[#5F8466] hover:bg-[#4C6E53] text-white px-6 py-2.5 rounded-full text-sm font-bold shadow-sm transition"><i class="fa-solid fa-plus mr-2"></i> Thêm kỳ thi</button>
                 </div>`;
             if (!plans.length) {
@@ -2024,7 +2026,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                     else if (m.daysLeft === 0) { big = 0; bigCls = 'text-rose-500'; }
                     else { big = '—'; bigCls = 'text-slate-400'; }
                     const unit = m.daysLeft == null ? '' : (m.daysLeft > 0 ? 'ngày nữa thi' : (m.daysLeft === 0 ? 'là ngày thi!' : 'đã qua'));
-                    html += `<div class="grow basis-[340px] max-w-[640px] bg-white rounded-3xl border border-[#E3ECDE] px-4 py-3 space-y-2" style="box-shadow:0 6px 18px -12px rgba(95,132,102,.45)">
+                    html += `<div class="grow ${open ? 'basis-full' : 'basis-[340px] max-w-[640px]'} bg-white rounded-3xl border border-[#E3ECDE] px-4 py-3 space-y-2" style="box-shadow:0 6px 18px -12px rgba(95,132,102,.45)">
                         <div class="flex items-center gap-3">
                             <div class="w-[4.5rem] shrink-0 text-center rounded-2xl bg-[#F0F5EC] py-1.5"><div class="text-2xl font-extrabold leading-none ${bigCls}">${big}</div><div class="text-[10px] text-slate-500 mt-0.5 leading-tight">${unit}</div></div>
                             <div class="min-w-0 flex-1">
@@ -2049,7 +2051,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                                 ${doneAll ? '<i class="fa-solid fa-circle-check mr-1"></i> Hoàn thành chỉ tiêu hôm nay!' : '<i class="fa-solid fa-bullseye mr-1"></i> Hôm nay còn cần: <b>' + m.leftNew + '</b> câu mới và <b>' + m.leftRev + '</b> câu học lại'}
                             </div>`;
                             if (open) {
-                                html += `<div class="grid grid-cols-2 gap-2">
+                                html += `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                                     ${stat('Câu mới còn lại', m.unlearnedQ, '≈ ' + m.goalNew + ' câu / ngày', 'text-[#486A4F]')}
                                     ${stat('Học lại (sổ câu sai)', m.mistakes, '≈ ' + m.goalRev + ' câu / ngày', 'text-amber-600')}
                                     ${stat('Bài chưa học', m.unlearnedExams, '≈ ' + m.goalExams + ' bài / ngày')}
