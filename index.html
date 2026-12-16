@@ -172,8 +172,12 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         .tile-de, .tile-more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; text-align: center; padding: 1rem .75rem; min-height: 7.5rem; border-radius: 1.25rem; color: #4C6E53; transition: box-shadow .15s, background-color .15s; }
         .tile-de { background: #F8F4E1; border: 1px solid #EBE4BE; }
         .tile-de:hover { box-shadow: 0 8px 18px -12px rgba(95, 132, 102, 0.8); background: #F6F0D6; }
+        .tile-de-sm { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; border-radius: 1rem; background: #F8F4E1; border: 1px solid #EBE4BE; transition: box-shadow .15s, background-color .15s; min-width: 0; }
+        .tile-de-sm:hover { box-shadow: 0 8px 18px -12px rgba(95, 132, 102, 0.8); background: #F6F0D6; }
+        .tile-ic { width: 2.25rem; height: 2.25rem; border-radius: .8rem; background: rgba(255, 255, 255, .75); color: #5F8466; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .tile-more { background: #EEF3EA; border: 2px dashed #CADCC3; font-weight: 600; }
         .tile-more:hover { background: #E3ECDE; }
+        #admin-action-buttons.hidden, #admin-data-menu.hidden, #nav-users.hidden { display: none !important; }
         #question-container { zoom: var(--qzoom, 1); }
         ::selection { background: var(--pp-primary); color: #fff; }
     </style>
@@ -1999,14 +2003,15 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 <div class="text-[11px] text-slate-500 font-medium">${label}</div>
                 <div class="text-lg font-extrabold ${cls || 'text-slate-800'}">${value}</div>
                 <div class="text-[10px] text-slate-400">${sub}</div></div>`;
-            let html = `<div class="space-y-2">
+            let html = `<div class="${plans.length ? 'space-y-2' : 'bg-white/70 rounded-2xl px-4 py-2.5'}">
                 <div class="flex flex-wrap items-center gap-2">
                     <h3 class="font-bold text-slate-800 text-sm flex items-center"><i class="fa-solid fa-calendar-check text-[#5F8466] mr-2"></i>Kế hoạch ôn thi</h3>
                     <span id="study-today-chip" class="hidden inline-flex items-center gap-1 text-xs bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-3 py-1 font-medium"></span>
-                    <button onclick="openPlanModal()" class="ml-auto bg-white hover:bg-[#F0F5EC] text-[#4C6E53] border border-[#D3E1CD] px-3 py-1 rounded-full text-xs font-semibold transition"><i class="fa-solid fa-plus mr-1"></i> Thêm kỳ thi</button>
+                    ${plans.length ? '' : '<span class="text-xs text-slate-500">Chưa có kỳ thi nào</span>'}
+                    <button onclick="openPlanModal()" title="Thêm môn thi và ngày thi để xem đếm ngược và số câu cần học mỗi ngày" class="ml-auto inline-flex items-center bg-[#5F8466] hover:bg-[#4C6E53] text-white px-6 py-2.5 rounded-full text-sm font-bold shadow-sm transition"><i class="fa-solid fa-plus mr-2"></i> Thêm kỳ thi</button>
                 </div>`;
             if (!plans.length) {
-                html += `<p class="text-xs text-slate-500">Chưa có kỳ thi nào. Thêm môn thi và ngày thi để xem đếm ngược và số câu cần học mỗi ngày.</p>`;
+                /* trạng thái trống: chỉ hiện một hàng gọn ở trên */
             } else {
                 html += `<div class="flex flex-wrap gap-3">`;
                 plans.forEach(pl => {
@@ -2256,60 +2261,43 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             // ----- Cột phải: môn đang chọn -----
             const st = subjStats(sj);
             const unf = unfinishedOf(sId);
-            const LIM = 3;
-            let cards = '';
-            if (homeTab === 'de') {
-                const showAll = !!homeShowAll['de|' + sId];
-                (showAll ? unf : unf.slice(0, LIM)).forEach(p => {
-                    const n = Object.keys(p.session.answers).length;
-                    const tot = (p.session.order || []).length || p.session.qCount || 0;
-                    cards += `<button onclick="startExam('${p.sId}', '${p.cId}', '${p.examId}')" class="tile-de" title="${esc(p.title || 'Bài học')}">
-                        <i class="fa-solid fa-clipboard-list text-xl"></i>
-                        <span class="font-bold text-slate-800 line-clamp-2">${esc(p.title || 'Bài học')}</span>
-                        <span class="text-sm text-slate-600">${n}/${tot} câu · Làm tiếp <i class="fa-solid fa-arrow-right ml-1"></i></span>
-                    </button>`;
-                });
-                if (unf.length > LIM) cards += `<button onclick="toggleHomeMore('de|${sId}')" class="tile-more"><i class="fa-solid fa-${showAll ? 'angles-up' : 'angles-down'} text-xl"></i><span>${showAll ? 'Thu gọn' : 'Xem thêm đề (+' + (unf.length - LIM) + ')'}</span></button>`;
-                cards += `<button onclick="openCustomTest()" class="tile-more"><i class="fa-solid fa-plus text-2xl"></i><span>Tạo đề mới</span></button>`;
-                if (!unf.length) cards = `<p class="col-span-full text-sm text-slate-500 self-center">Chưa có đề nào đang làm dở ở môn này.</p>` + cards;
-            } else {
-                const lessons = [];
-                orderedChapters(sj).forEach(ch => orderedExams(ch).forEach(ex => {
-                    const p = userProgress[ex.id];
-                    if ((ex.qCount || 0) > 0 && !(p && p.attempts > 0) && examMatches(sj, ch, ex)) lessons.push({ ch, ex, p });
-                }));
-                const showAll = !!homeShowAll['bai|' + sId];
-                (showAll ? lessons : lessons.slice(0, LIM + 1)).forEach(({ ch, ex, p }) => {
-                    const inProg = p && p.session && p.session.answers && Object.keys(p.session.answers).length;
-                    cards += `<button onclick="startExam('${sId}', '${ch.id}', '${ex.id}')" class="tile-de" title="${esc(ex.title)}">
-                        <i class="fa-solid fa-file-lines text-xl"></i>
-                        <span class="font-bold text-slate-800 line-clamp-2">${esc(ex.title)}</span>
-                        <span class="text-sm text-slate-600">${ex.qCount} câu · ${inProg ? 'Làm tiếp' : 'Vào thi'} <i class="fa-solid fa-arrow-right ml-1"></i></span>
-                    </button>`;
-                });
-                if (lessons.length > LIM + 1) cards += `<button onclick="toggleHomeMore('bai|${sId}')" class="tile-more"><i class="fa-solid fa-${showAll ? 'angles-up' : 'angles-down'} text-xl"></i><span>${showAll ? 'Thu gọn' : 'Xem thêm bài (+' + (lessons.length - LIM - 1) + ')'}</span></button>`;
-                if (!lessons.length) cards = `<p class="col-span-full text-sm text-slate-500">${homeFilter.q ? 'Không có bài chưa học nào khớp từ khóa.' : 'Bạn đã học hết các bài của môn này rồi 🎉'}</p>`;
-            }
+            const LIM = 4;
+            const showAllDe = !!homeShowAll['de|' + sId];
+            const cards = (showAllDe ? unf : unf.slice(0, LIM)).map(p => {
+                const n = Object.keys(p.session.answers).length;
+                const tot = (p.session.order || []).length || p.session.qCount || 0;
+                return `<button onclick="startExam('${p.sId}', '${p.cId}', '${p.examId}')" class="tile-de-sm" title="${esc(p.title || 'Bài học')}">
+                    <span class="tile-ic"><i class="fa-solid fa-clipboard-list"></i></span>
+                    <span class="min-w-0 text-left">
+                        <span class="block font-bold text-slate-800 text-sm truncate">${esc(p.title || 'Bài học')}</span>
+                        <span class="block text-xs text-slate-600">${n}/${tot} câu · Làm tiếp <i class="fa-solid fa-arrow-right ml-0.5"></i></span>
+                    </span>
+                </button>`;
+            }).join('');
+            const inProgress = unf.length ? `<div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <h4 class="text-sm font-bold text-slate-700 flex items-center"><i class="fa-solid fa-hourglass-half text-amber-500 mr-2"></i>Đang làm dở <span class="ml-2 text-[11px] bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-2">${unf.length}</span></h4>
+                    ${unf.length > LIM ? `<button onclick="toggleHomeMore('de|${sId}')" class="text-xs font-semibold text-[#4C6E53] hover:underline">${showAllDe ? 'Thu gọn' : 'Xem thêm (+' + (unf.length - LIM) + ')'}</button>` : ''}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">${cards}</div>
+            </div>` : '';
 
-            const top = `<div class="dash-card p-5 space-y-4">
+            const top = `<div class="dash-card p-4 space-y-3">
                 <div class="flex flex-wrap items-center gap-4">
-                    <div class="w-16 h-16 rounded-2xl bg-[#5F8466] text-white flex items-center justify-center text-2xl shrink-0"><i class="fa-solid ${subjectIcon(sj.name)}"></i></div>
+                    <div class="w-14 h-14 rounded-2xl bg-[#5F8466] text-white flex items-center justify-center text-xl shrink-0"><i class="fa-solid ${subjectIcon(sj.name)}"></i></div>
                     <div class="min-w-[9rem]">
-                        <h2 class="text-2xl font-bold text-slate-900 leading-tight">${esc(sj.name)}</h2>
+                        <h2 class="text-xl font-bold text-slate-900 leading-tight">${esc(sj.name)}</h2>
                         <p class="text-sm text-slate-600">${st.done}/${st.total} bài đã học</p>
                     </div>
                     <div class="hidden md:block flex-1 min-w-[8rem] h-2.5 rounded-full bg-[#E3ECDE] overflow-hidden"><div class="h-full rounded-full bg-[#5F8466]" style="width:${st.pct}%"></div></div>
                     <div class="flex items-center gap-2 ml-auto">
                         ${isAdmin ? `<button onclick="openRenameModal('subject', '${sId}')" class="text-slate-400 hover:text-[#5F8466] p-1.5 text-sm transition" title="Sửa tên môn"><i class="fa-solid fa-pen"></i></button>
-                        <button onclick="deleteSubject('${sId}')" class="text-slate-400 hover:text-rose-500 p-1.5 text-sm transition" title="Xóa môn"><i class="fa-solid fa-trash"></i></button>` : ''}
+                        <button onclick="deleteSubject('${sId}')" class="text-slate-400 hover:text-rose-500 p-1.5 text-sm transition" title="Xóa môn"><i class="fa-solid fa-trash"></i></button>
+                        <button onclick="openCustomTest()" class="inline-flex items-center gap-1.5 bg-[#5F8466] hover:bg-[#4C6E53] text-white px-3.5 py-2 rounded-full text-sm font-semibold transition"><i class="fa-solid fa-plus text-xs"></i> Tạo đề mới</button>` : ''}
                         <button onclick="switchTab('stats')" class="inline-flex items-center gap-1.5 bg-[#EEF3EA] hover:bg-[#E3ECDE] text-[#4C6E53] px-4 py-2 rounded-full text-sm font-semibold transition">Xem tiến độ <i class="fa-solid fa-chevron-right text-xs"></i></button>
                     </div>
                 </div>
-                <div class="flex border-b border-[#E3ECDE]">
-                    <button onclick="setHomeTab('de')" class="home-tab ${homeTab === 'de' ? 'home-tab-on' : ''}"><i class="fa-solid fa-list-check"></i> Đề${unf.length ? ` <span class="text-[11px] bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-1.5">${unf.length}</span>` : ''}</button>
-                    <button onclick="setHomeTab('bai')" class="home-tab ${homeTab === 'bai' ? 'home-tab-on' : ''}"><i class="fa-solid fa-book-open"></i> Bài</button>
-                </div>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">${cards}</div>
+                ${inProgress}
             </div>`;
 
             // ----- Danh sách bài (chương) của môn -----
@@ -4705,7 +4693,7 @@ function injectUI() {
     '<div id="access-screen" class="fixed inset-0 z-[85] bg-[#F0F5EC] flex items-center justify-center hidden p-4 overflow-y-auto">' +
     '<div id="access-body" class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-7 space-y-4 border border-[#D3E1CD]/40 text-center"></div></div>');
   $('nav-stats').insertAdjacentHTML('afterend',
-    '<button onclick="switchTab(\'users\')" id="nav-users" class="hidden px-4 py-2 rounded-xl text-sm font-medium hover:bg-[#4C6E53] transition"><i class="fa-solid fa-users mr-1"></i> Người dùng <span id="badge-pending" class="ml-1 bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>');
+    '<button onclick="switchTab(\'users\')" id="nav-users" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#4C6E53] transition"><i class="fa-solid fa-users mr-1"></i> Người dùng <span id="badge-pending" class="ml-1 bg-amber-400 text-amber-950 text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>');
   document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="tab-users" class="hidden space-y-6"></div>');
 }
 function gateHtml(state, msg) {
@@ -4977,6 +4965,23 @@ injectUI();
 if (currentUser) { currentUser = currentUser; }   // (giữ nguyên nếu đã đăng nhập trước khi khối này chạy)
 })();
 
-    </script>
+    
+// ===== Chỉ Admin mới dùng được: xuất/nhập dữ liệu, duyệt người dùng, tạo đề, sửa đề =====
+(function lockAdminOnly() {
+  const names = ['exportBackup', 'importBackup', 'openSubjectModal', 'openCreateExamModal', 'openRenameModal',
+    'deleteSubject', 'deleteChapter', 'deleteExam', 'openEditQuestionModal', 'deleteCurrentQuestion', 'openCustomTest',
+    'approveUser', 'rejectUser', 'approveAllPending', 'viewUserProgress'];
+  const deny = () => { try { if (typeof toast === 'function') toast('Chức năng này chỉ dành cho Admin.'); } catch (_) {} };
+  names.forEach(n => {
+    const f = window[n];
+    if (typeof f !== 'function') return;
+    window[n] = function () { if (!isAdmin) { deny(); return; } return f.apply(this, arguments); };
+  });
+  const sw = window.switchTab;
+  if (typeof sw === 'function') {
+    window.switchTab = function (t) { if (t === 'users' && !isAdmin) { deny(); return; } return sw.apply(this, arguments); };
+  }
+})();
+</script>
 </body>
 </html>
