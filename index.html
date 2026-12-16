@@ -329,7 +329,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                     <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 space-y-4">
                         <h4 class="font-bold text-slate-800 text-sm uppercase tracking-wider border-b pb-2"><i class="fa-solid fa-gear mr-2 text-slate-600"></i> Tùy chỉnh</h4>
                         <div class="space-y-4 text-sm">
-                            <div class="flex items-center justify-between"><span class="text-slate-600">Hiện đáp án ngay:</span><label class="relative inline-flex items-center cursor-pointer"><input type="checkbox" id="setting-show-answer" class="sr-only peer" checked onchange="toggleSettingShowAnswer(this)"><div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5F8466]"></div></label></div>
+                            <div class="flex items-center justify-between"><span class="text-slate-600">Chế độ bài thi:</span><label class="relative inline-flex items-center cursor-pointer"><input type="checkbox" id="setting-exam-mode" class="sr-only peer" onchange="toggleExamMode(this)"><div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5F8466]"></div></label></div>
                             <div class="flex items-center justify-between"><span class="text-slate-600">Tự động chuyển câu:</span><label class="relative inline-flex items-center cursor-pointer"><input type="checkbox" id="setting-auto-next" class="sr-only peer" onchange="toggleSettingAutoNext(this)"><div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5F8466]"></div></label></div>
                             <div class="flex items-center justify-between"><span class="text-slate-600">Đảo câu hỏi:</span><label class="relative inline-flex items-center cursor-pointer"><input type="checkbox" id="setting-shuffle-q" class="sr-only peer" onchange="toggleShuffleQuestions(this)"><div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5F8466]"></div></label></div>
                             <div class="flex items-center justify-between"><span class="text-slate-600">Đảo đáp án:</span><label class="relative inline-flex items-center cursor-pointer"><input type="checkbox" id="setting-shuffle-a" class="sr-only peer" onchange="toggleShuffleAnswers(this)"><div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5F8466]"></div></label></div>
@@ -356,7 +356,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                         </div>
                         <div class="fs-timer-actions flex gap-2">
                             <button id="timer-btn-start" onclick="timerToggle()" class="flex-1 bg-[#5F8466] hover:bg-[#4C6E53] text-white py-2 rounded-xl text-sm font-medium transition">Bắt đầu</button>
-                            <button onclick="timerReset()" class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-xl text-sm font-medium transition">Đặt lại</button>
+                            <button id="timer-btn-reset" onclick="timerReset()" class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-xl text-sm font-medium transition">Đặt lại</button>
                         </div>
                     </div>
 
@@ -412,7 +412,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             <div class="grid grid-cols-3 gap-2 pt-2 text-sm">
                 <button onclick="closeResultModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">Xem lại</button>
                 <button onclick="restartExam()" class="px-3 py-2 rounded-xl bg-[#5F8466] hover:bg-[#4C6E53] text-white font-medium">Làm lại</button>
-                <button onclick="closeResultModal(); switchTab('home')" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium">Trang chủ</button>
+                <button onclick="closeResultModal(); switchTab('home')" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium">Làm bài khác</button>
             </div>
         </div>
     </div>
@@ -1875,17 +1875,19 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 picked = idx.slice(0, n).sort((a, b) => a - b).map(i => pool[i]);
             }
             closeCustomTest();
-            document.getElementById('setting-show-answer').checked = showNow;
-            document.getElementById('timer-minutes').value = Math.min(600, minutes);
+            settings.showAnswer = showNow;
+            syncSettingsToUI();
             examMode = 'custom';
             currentExamRef = null;
             currentExam = { title: 'Bài kiểm tra tự tạo (' + picked.length + ' câu)', questions: picked };
             document.getElementById('exam-title-header').innerText = currentExam.title;
             document.getElementById('exam-badge-subject').innerText = 'Bài kiểm tra tự tạo';
             resetExamRuntime();
+            document.getElementById('timer-minutes').value = Math.min(600, minutes);
             activeQuestions = buildActiveQuestions(currentExam.questions);
             timerReset();
             switchTab('exam');
+            examClock = !showNow;
             renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
             timerToggle();
         }
@@ -3199,6 +3201,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 answers: { ...userAnswers },
                 unsure: { ...unsureQuestions },
                 locked: { ...answerState },
+                timed: examClock,
                 idx: currentQuestionIndex,
                 timerRemaining: timerRunning ? Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000)) : timerRemaining,
                 activeMs: activeTotal(),
@@ -3294,6 +3297,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         //  LÀM BÀI
         // =====================================================================
         function resetExamRuntime() {
+            restoreTimerMinutes();
             examSubmitted = false;
             activeMs = 0;
             studyFlushedMs = 0;
@@ -3364,6 +3368,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             renderPalette();
             updateStats();
             updateSubmitButton();
+            if (!revealed()) startExamClock(restored && s.timed ? Number(s.timerRemaining) : 0);
         }
 
         function revealed() { return settings.showAnswer || examSubmitted; }
@@ -3955,6 +3960,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 if (pv && pv.attempts > 0) prevBest = Number(pv.bestScore) || 0;
             }
 
+            renderTimer();
             renderQuestion();
             renderPalette();
             updateStats();
@@ -4122,6 +4128,11 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             `;
             const st = pickSticker(r.score, r.answered);
             document.getElementById('result-body').insertAdjacentHTML('afterbegin', `<div class="mb-1"><span class="sticker">${st[0]}</span><p class="text-sm font-medium text-slate-700 mt-1">${st[1]}</p></div>`);
+            const card = document.getElementById('result-body').parentElement;
+            const review = !settings.showAnswer;
+            card.classList.toggle('max-w-2xl', review);
+            card.classList.toggle('max-w-md', !review);
+            if (review) document.getElementById('result-body').insertAdjacentHTML('beforeend', wrongReviewHtml());
             const wrongCount = r.answered - r.correct;
             const redo = document.getElementById('btn-redo-wrong');
             redo.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Làm lại câu sai (' + wrongCount + ')';
@@ -4131,6 +4142,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             nxBtn.classList.toggle('hidden', !nx);
             if (nx) nxBtn.innerHTML = '<i class="fa-solid fa-forward mr-1"></i> Bài tiếp theo: ' + esc(nx.e.title);
             document.getElementById('modal-result').classList.remove('hidden');
+            card.scrollTop = 0;
         }
         // Bài kế tiếp theo thứ tự hiển thị: hết chương thì sang chương sau, hết môn thì sang môn sau
         function nextExamAfter() {
@@ -4160,7 +4172,8 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 activeQuestions = buildActiveQuestions(currentExam.questions);
                 timerReset();
                 renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
-                timerToggle();
+                if (revealed()) timerToggle();
+                else { examClock = true; timerToggle(); }
             } else if (currentExam) {
                 // Ôn câu sai: làm lại chỉ gồm những câu còn trong sổ
                 const left = currentExam.questions.filter(q => userMistakes.some(m => m._id === q._id));
@@ -4174,6 +4187,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 activeQuestions = buildActiveQuestions(currentExam.questions);
                 timerReset();
                 renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+                if (!revealed()) startExamClock();
             }
         }
 
@@ -4204,6 +4218,9 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             disp.className = 'text-4xl font-bold text-center font-mono ' + (urgent ? 'text-rose-600' : 'text-slate-800');
             const full = Math.round((getTimerMinutes() || 30) * 60);
             btn.innerText = timerRunning ? 'Tạm dừng' : ((timerRemaining > 0 && timerRemaining < full) ? 'Tiếp tục' : 'Bắt đầu');
+            const locked = examClockLocked();
+            const off = [[btn, locked && timerRunning], [document.getElementById('timer-btn-reset'), locked], [document.getElementById('timer-minutes'), locked]];
+            off.forEach(([el, dis]) => { if (el) { el.disabled = dis; el.classList.toggle('opacity-50', dis); } });
         }
         function timerBeep() {
             try {
@@ -4217,7 +4234,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         }
         function timerToggle() {
             if (examSubmitted) return;
-            if (timerRunning) { timerPause(); return; }
+            if (timerRunning) { if (!examClockLocked()) timerPause(); return; }
             if (timerRemaining <= 0) {
                 const m = getTimerMinutes();
                 if (!m) return alert('Hãy nhập số phút lớn hơn 0.');
@@ -4277,7 +4294,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
 
         // ----- Cài đặt: lưu trong tài khoản + localStorage, luôn khớp với ô tick -----
         const SETTING_IDS = {
-            showAnswer: 'setting-show-answer',
             autoNext: 'setting-auto-next',
             shuffleQ: 'setting-shuffle-q',
             shuffleA: 'setting-shuffle-a'
@@ -4291,24 +4307,83 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 const el = document.getElementById(SETTING_IDS[k]);
                 if (el) el.checked = !!settings[k];
             });
+            const ex = document.getElementById('setting-exam-mode');
+            if (ex) ex.checked = !settings.showAnswer;
         }
         function readSettingsFromUI() {
             Object.keys(SETTING_IDS).forEach(k => {
                 const el = document.getElementById(SETTING_IDS[k]);
                 if (el) settings[k] = !!el.checked;
             });
+            const ex = document.getElementById('setting-exam-mode');
+            if (ex) settings.showAnswer = !ex.checked;
         }
         function loadSettings() {
             try {
                 const saved = JSON.parse(localStorage.getItem('vmu_settings') || 'null');
                 if (saved && typeof saved === 'object') {
                     Object.keys(SETTING_IDS).forEach(k => { if (typeof saved[k] === 'boolean') settings[k] = saved[k]; });
+                    if (typeof saved.showAnswer === 'boolean') settings.showAnswer = saved.showAnswer;
                 }
             } catch (e) {}
             syncSettingsToUI();
         }
 
-        function toggleSettingShowAnswer(el) { settings.showAnswer = el.checked; saveSettings(); renderQuestion(); renderPalette(); updateStats(); updateMistakeBadge(); }
+        // ----- Chế độ bài thi: ẩn đáp án + đếm ngược 50 phút, hết giờ tự nộp -----
+        const EXAM_MODE_MINUTES = 50;
+        let examClock = false;          // đồng hồ bài thi đang áp dụng cho lượt làm này
+        let minutesBeforeExam = null;   // số phút người dùng đặt trước đó
+
+        const examClockLocked = () => examClock && !examSubmitted && !settings.showAnswer;
+
+        function restoreTimerMinutes() {
+            if (minutesBeforeExam !== null) document.getElementById('timer-minutes').value = minutesBeforeExam;
+            minutesBeforeExam = null;
+            examClock = false;
+        }
+        function startExamClock(remaining) {
+            const input = document.getElementById('timer-minutes');
+            if (minutesBeforeExam === null) minutesBeforeExam = input.value;
+            input.value = EXAM_MODE_MINUTES;
+            timerReset();
+            if (remaining > 0) timerRemaining = remaining;
+            examClock = true;
+            timerToggle();
+            markDirty();
+        }
+        function toggleExamMode(el) {
+            const doing = examViewActive && !examSubmitted && activeQuestions.length > 0;
+            if (!el.checked && doing && examClock && !confirm('Tắt chế độ bài thi sẽ hiện đáp án các câu đã chọn và dừng đồng hồ. Tiếp tục?')) {
+                el.checked = true;
+                return;
+            }
+            settings.showAnswer = !el.checked;
+            saveSettings();
+            if (el.checked && doing) startExamClock();
+            else if (!el.checked && examClock) {
+                timerPause();
+                restoreTimerMinutes();
+                if (!examSubmitted) timerReset();
+            }
+            renderTimer(); renderQuestion(); renderPalette(); updateStats(); updateMistakeBadge();
+        }
+
+        // Sau khi nộp bài thi: liệt kê câu sai / bỏ trống kèm lựa chọn, đáp án đúng và giải thích
+        function wrongReviewHtml() {
+            const label = (q, i) => String.fromCharCode(65 + i) + '. ' + fmt(optText(q.options[i]));
+            const items = activeQuestions.map((q, i) => ({ q, i, pick: userAnswers[i] }))
+                .filter(x => x.pick !== x.q.correctAnswer);
+            if (!items.length) return '<p class="mt-4 text-sm font-semibold text-emerald-600">Bạn không sai câu nào.</p>';
+            return `<div class="mt-4 space-y-3 text-left">
+                <h4 class="font-bold text-slate-900 text-sm">Câu sai và bỏ trống (${items.length})</h4>
+                ${items.map(x => `<div class="border border-slate-200 rounded-xl p-3 space-y-2 text-sm">
+                    <p class="font-semibold text-slate-900 whitespace-pre-line">Câu ${x.i + 1}. ${fmt(x.q.questionText)}</p>
+                    <p class="rounded-lg px-3 py-2 whitespace-pre-line ${x.pick === undefined ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-900'}"><b>Bạn chọn:</b> ${x.pick === undefined ? 'Chưa làm' : label(x.q, x.pick)}</p>
+                    <p class="rounded-lg px-3 py-2 whitespace-pre-line bg-emerald-50 text-emerald-900"><b>Đáp án đúng:</b> ${x.q.options[x.q.correctAnswer] !== undefined ? label(x.q, x.q.correctAnswer) : 'Chưa có'}</p>
+                    ${x.q.explanation && x.q.explanation.trim() ? `<div class="q-explain rounded-lg bg-slate-50 px-3 py-2 text-slate-600 whitespace-pre-line"><b class="text-slate-900">Giải thích:</b> ${fmt(x.q.explanation)}</div>` : ''}
+                </div>`).join('')}
+            </div>`;
+        }
         function toggleSettingAutoNext(el) { settings.autoNext = el.checked; saveSettings(); }
         function toggleShuffleQuestions(el) { settings.shuffleQ = el.checked; saveSettings(); reshuffleNow('q'); }
         function toggleShuffleAnswers(el) { settings.shuffleA = el.checked; saveSettings(); reshuffleNow('a'); }
@@ -4561,6 +4636,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             timerReset();
             switchTab('exam');
             renderQuestion(); renderPalette(); updateStats(); updateSubmitButton();
+            if (!revealed()) startExamClock();
         }
 
         function startMistakeReview(gi, ei) {
