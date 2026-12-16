@@ -681,6 +681,8 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         let currentQuestionIndex = 0;
         let userAnswers = {};
         let unsureQuestions = {};
+        // Theo từng câu: 1 = đã xem đáp án (khóa, đã tính thống kê); 2 = đã tính thống kê từ bản cũ nhưng vẫn đổi được
+        let answerState = {};
         let settings = { showAnswer: true, autoNext: false, shuffleQ: false, shuffleA: false };
         let activeQuestions = [];
         let collapsedSubjects = {};
@@ -3196,6 +3198,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 order: activeQuestions.map(q => Array.isArray(q._perm) ? { s: q._src, p: q._perm } : { s: q._src }),
                 answers: { ...userAnswers },
                 unsure: { ...unsureQuestions },
+                locked: { ...answerState },
                 idx: currentQuestionIndex,
                 timerRemaining: timerRunning ? Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000)) : timerRemaining,
                 activeMs: activeTotal(),
@@ -3261,6 +3264,9 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             activeQuestions = list;
             userAnswers = {};
             Object.keys(s.answers || {}).forEach(k => { userAnswers[k] = Number(s.answers[k]); });
+            answerState = {};
+            if (s.locked) Object.keys(s.locked).forEach(k => { answerState[k] = Number(s.locked[k]); });
+            else Object.keys(userAnswers).forEach(k => { answerState[k] = 2; });
             unsureQuestions = {};
             Object.keys(s.unsure || {}).forEach(k => { if (s.unsure[k]) unsureQuestions[k] = true; });
             currentQuestionIndex = Math.min(Math.max(0, Number(s.idx) || 0), list.length - 1);
@@ -3296,6 +3302,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             clearTimeout(saveSessionTimer);
             currentQuestionIndex = 0;
             userAnswers = {};
+            answerState = {};
             unsureQuestions = {};
             sessionStartAt = Date.now();
         }
@@ -3368,9 +3375,10 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 container.innerHTML = '<p class="text-slate-400 text-sm">Đề này chưa có câu hỏi.</p>';
                 return;
             }
+            if (revealed() && !examSubmitted) commitAnswers();
             const selectedAns = userAnswers[currentQuestionIndex];
             const isAnswered = selectedAns !== undefined;
-            const showRes = (isAnswered && revealed()) || examSubmitted;
+            const showRes = (isAnswered && (revealed() || answerState[currentQuestionIndex] === 1)) || examSubmitted;
 
             let html = `
                 ${examSubmitted ? '<div class="bg-slate-900 text-white text-xs rounded-lg px-3 py-2"><i class="fa-solid fa-flag-checkered mr-1"></i> Đã nộp bài - đang xem lại đáp án.</div>' : ''}
@@ -3582,6 +3590,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                     return out;
                 };
                 userAnswers = shiftKeys(userAnswers);
+                answerState = shiftKeys(answerState);
                 unsureQuestions = shiftKeys(unsureQuestions);
                 if (currentQuestionIndex >= activeQuestions.length) currentQuestionIndex = activeQuestions.length - 1;
 
@@ -3702,25 +3711,41 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             if (revealed()) toast('Đã làm đúng, câu này được xóa khỏi sổ câu sai.');
         }
 
+        // Chốt đáp án (khi xem đáp án hoặc nộp bài): lúc này mới tính thống kê / sổ câu sai, mỗi câu một lần
+        function commitAnswers() {
+            let changed = false;
+            Object.keys(userAnswers).forEach(i => {
+                const q = activeQuestions[i];
+                if (!q || answerState[i] === 1) return;
+                const counted = answerState[i] === 2;
+                answerState[i] = 1;
+                changed = true;
+                if (counted) return;
+                const isRight = userAnswers[i] === q.correctAnswer;
+                recordAnswer(isRight, q);
+                if (!isRight) saveMistake(q, optText(q.options[userAnswers[i]]));
+                else markMistakeRight(q);
+            });
+            if (changed) markDirty();
+        }
+
         function selectAnswer(optIdx) {
             if (examSubmitted) return;
-            if (userAnswers[currentQuestionIndex] !== undefined) return;
+            const prev = userAnswers[currentQuestionIndex];
+            // Chỉ cho đổi lựa chọn khi đáp án của câu này chưa từng được hiện ra
+            if (prev !== undefined && (revealed() || answerState[currentQuestionIndex] === 1)) return;
+            if (prev === optIdx) return;
             userAnswers[currentQuestionIndex] = optIdx;
-            const q = activeQuestions[currentQuestionIndex];
-            const isRight = optIdx === q.correctAnswer;
-
-            recordAnswer(isRight, q);
-            if (!isRight) saveMistake(q, optText(q.options[optIdx]));
-            else markMistakeRight(q);
             markDirty();
 
             renderQuestion();
             renderPalette();
             updateStats();
 
+            if (prev !== undefined) return;   // đổi đáp án thì ở lại câu đó
             if (settings.autoNext && currentQuestionIndex < activeQuestions.length - 1) {
                 setTimeout(() => nextQuestion(), 400);
-            } else if (settings.autoNext && isLastQuestion() && activeQuestions.length && Object.keys(userAnswers).length >= activeQuestions.length) {
+            } else if (settings.autoNext && revealed() && isLastQuestion() && activeQuestions.length && Object.keys(userAnswers).length >= activeQuestions.length) {
                 // Làm xong câu cuối và không còn câu nào bỏ sót: tự nộp bài, xem kết quả
                 setTimeout(() => { if (!examSubmitted && examViewActive && isLastQuestion()) submitExam(false, true); }, 700);
             }
@@ -3910,6 +3935,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             timerPause();
             const durationSec = Math.round(activeTotal() / 1000);
             const score = Math.round(correct / total * 1000) / 100;
+            commitAnswers();
             examSubmitted = true;
             clearTimeout(saveSessionTimer);
             sessionDirty = false;
