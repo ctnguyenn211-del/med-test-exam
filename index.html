@@ -1501,7 +1501,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             });
             if (answered) setDoc(uref(), { totalAnswered: increment(answered), totalCorrect: increment(correct), lastActiveAt: serverTimestamp() }, { merge: true }).catch(logW);
         }
-        setInterval(flushCounts, 60000);
+        setInterval(flushCounts, 300000);
         window.addEventListener('pagehide', flushCounts);
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCounts(); });
 
@@ -4148,7 +4148,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 d.studySec = (d.studySec || 0) + delta;
             }
         }
-        setInterval(() => { if (activeSince) flushStudy().catch(logW); }, 60000);
+        setInterval(() => { if (activeSince) flushStudy().catch(logW); }, 300000);
 
         const STICKERS = {
             great: [['🏆', 'Đỉnh của chóp! Điểm số này xứng đáng được vỗ tay.'], ['🌟', 'Xuất sắc! Bạn đang làm rất tốt.'], ['🚀', 'Bay cao rồi! Giữ phong độ này nhé.'], ['🥳', 'Quá đã! Ăn mừng một chút đi nào.']],
