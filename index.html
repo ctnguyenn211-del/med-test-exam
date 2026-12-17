@@ -248,7 +248,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             </div>
             <nav class="flex items-center flex-wrap gap-2 md:gap-3">
                 <button onclick="switchTab('home')" id="nav-home" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-[#4C6E53] transition"><i class="fa-solid fa-house mr-1"></i> Trang chủ</button>
-                <button onclick="switchTab('mistakes')" id="nav-mistakes" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#4C6E53] transition relative"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Ôn câu sai <span id="badge-mistakes" class="ml-1 bg-[#4C6E53] text-white text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>
+                <button onclick="switchTab('mistakes')" id="nav-mistakes" class="hidden px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#4C6E53] transition relative"><i class="fa-solid fa-star mr-1"></i> Ôn câu sai <span id="badge-mistakes" class="ml-1 bg-[#4C6E53] text-white text-xs px-2 py-0.5 rounded-full font-bold hidden">0</span></button>
                 <button onclick="switchTab('stats')" id="nav-stats" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#4C6E53] transition"><i class="fa-solid fa-chart-line mr-1"></i> Thống kê</button>
 
                 <!-- Trạng thái đồng bộ -->
@@ -376,12 +376,11 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         <!-- TAB 3: ÔN TẬP CÂU SAI -->
         <div id="tab-mistakes" class="hidden space-y-6">
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap justify-between items-center gap-3">
-                <div><h2 class="text-2xl font-bold text-slate-900">Sổ Tay Ôn Tập Câu Sai</h2><p class="text-sm text-slate-500">Lưu trong tài khoản của bạn, đồng bộ trên mọi thiết bị, gộp theo môn / chương / bài. Làm đúng lại câu nào, câu đó tự được xóa, trừ câu đã đánh dấu làm lại (ngôi sao).</p></div>
+                <div><h2 class="text-2xl font-bold text-slate-900">Câu Đã Đánh Dấu</h2><p class="text-sm text-slate-500">Những câu bạn đánh dấu ★ để làm đi làm lại, gộp theo môn / chương / bài.</p></div>
                 <div class="flex flex-wrap gap-2">
-                    <button onclick="startPinnedReview()" id="btn-review-pinned" class="hidden bg-amber-500 hover:bg-amber-600 text-white px-5 py-2.5 rounded-xl font-medium text-sm transition shadow-sm flex items-center"></button>
-                    <button onclick="startMistakeReview()" id="btn-review-mistakes" class="bg-[#5F8466] hover:bg-[#4C6E53] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition shadow-sm flex items-center"><i class="fa-solid fa-rotate-right mr-2"></i> Luyện lại tất cả</button>
+                    <button onclick="startMistakeReview()" id="btn-review-mistakes" class="bg-[#5F8466] hover:bg-[#4C6E53] text-white px-5 py-2.5 rounded-xl font-medium text-sm transition shadow-sm flex items-center"><i class="fa-solid fa-rotate-right mr-2"></i> Làm tất cả</button>
                     <button onclick="exportMistakes()" id="btn-export-mistakes" class="hidden bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-file-excel mr-2"></i> Xuất câu sai (Excel)</button>
-                    <button onclick="deleteAllMistakes()" id="btn-delete-all-mistakes" class="bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-trash mr-2"></i> Xóa toàn bộ câu sai</button>
+                    <button onclick="deleteAllMistakes()" id="btn-delete-all-mistakes" class="bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 px-5 py-2.5 rounded-xl font-medium text-sm transition flex items-center"><i class="fa-solid fa-trash mr-2"></i> Bỏ đánh dấu tất cả</button>
                 </div>
             </div>
             <div id="mistakes-container" class="space-y-6"></div>
@@ -1247,6 +1246,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         }
 
         function offerLocalImport() {
+            return;   // không còn lưu câu sai
             if (!currentUser) return;
             const n = localMistakesCount();
             if (!n) return;
@@ -1414,7 +1414,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             const uid = currentUser.uid;
             const mine = () => currentUser && currentUser.uid === uid;
 
-            userUnsubs.push(onSnapshot(ucol('mistakes'), snap => {
+            userUnsubs.push(onSnapshot(window.fb.query(ucol('mistakes'), window.fb.where('pinned', '==', true)), snap => {
                 if (!mine()) return;
                 userMistakes = snap.docs.map(d => ({ ...d.data(), _id: d.id }))
                     .sort((a, b) => String(a.dateAdded || '').localeCompare(String(b.dateAdded || '')));
@@ -2099,7 +2099,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                     if (hasStats) {
                         right = `<div class="grid grid-cols-2 gap-2" title="${m.daysLeft === 0 ? '' : 'Chia đều cho ' + m.studyDays + ' ngày, tính cả hôm nay'}">
                                 ${stat('Câu mới còn lại', m.unlearnedQ, '≈ ' + m.goalNew + ' câu / ngày', 'text-[#486A4F]')}
-                                ${stat('Học lại (sổ câu sai)', m.mistakes, '≈ ' + m.goalRev + ' câu / ngày', 'text-amber-600')}
                                 ${stat('Bài chưa học', m.unlearnedExams, '≈ ' + m.goalExams + ' bài / ngày')}
                                 ${stat('Hôm nay đã làm', m.doneNew + m.doneRev, m.doneNew + ' mới · ' + m.doneRev + ' học lại', 'text-emerald-600')}
                             </div>
@@ -3658,52 +3657,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         // =====================================================================
         //  CHỌN ĐÁP ÁN -> cập nhật câu sai / thống kê / bài làm dở
         // =====================================================================
-        function saveMistake(q, chosenText) {
-            if (!currentUser || !fbReady()) return;
-            const { setDoc, increment } = window.fb;
-            const id = q._id || mistakeId(q.questionText);
-            const exists = userMistakes.some(m => m._id === id);
-            let src = { srcSubject: q.srcSubject || '', srcChapter: q.srcChapter || '', srcExam: q.srcExam || '' };
-            if (examMode === 'exam' && currentExamRef) {
-                const loc = findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId);
-                if (loc) src = { srcExamId: loc.e.id, srcSubject: loc.s.name, srcChapter: loc.c.chapterName, srcExam: loc.e.title };
-            }
-            const now = new Date().toISOString();
-            const data = JSON.parse(JSON.stringify({
-                questionText: q.questionText,
-                options: q.options,
-                correctAnswer: q.correctAnswer,
-                explanation: q.explanation || '',
-                ...src,
-                userChoice: chosenText,
-                lastWrongAt: now
-            }));
-            if (!exists) data.dateAdded = now;
-            data.wrongCount = increment(1);
-            setDoc(uref('mistakes', id), data, { merge: true }).catch(e => toast('Không lưu được câu sai: ' + explainError(e), 'error'));
-        }
-
-        // =====================================================================
-        //  ĐỒNG BỘ CÂU HỎI ĐÃ SỬA -> SỔ CÂU SAI
-        // =====================================================================
-        const syncedExamRevs = {};
-        const syncedRevsKey = () => 'vmu_synced_revs_' + (currentUser ? currentUser.uid : '');
-        function saveSyncedRevs() { try { localStorage.setItem(syncedRevsKey(), JSON.stringify(syncedExamRevs)); } catch (e) {} }
-        function answerKey(x) { return stripTokens(optText((x.options || [])[x.correctAnswer])).trim(); }
-        function contentKey(x) {
-            return JSON.stringify([x.questionText, answerKey(x), (x.options || []).map(optText).sort(), x.explanation || '']);
-        }
-
-        // Tìm câu trong đề ứng với 1 câu sai (kể cả khi nội dung câu hỏi đã bị sửa)
-        function findEditedQuestion(m, questions) {
-            const only = list => list.length === 1 ? list[0] : null;
-            const same = questions.filter(q => mistakeId(q.questionText) === m._id);
-            const exact = same.filter(q => answerKey(q) === answerKey(m));
-            if (exact.length) return only(exact);
-            const edited = questions.filter(q => (q.history || []).some(h => h.id === m._id && h.ans === answerKey(m)));
-            return edited.length ? only(edited) : only(same);
-        }
-
         async function syncMistakesWithExam(loc, questions) {
             if (!currentUser || !fbReady() || !loc) return;
             const inExam = m => m.srcExamId ? m.srcExamId === loc.e.id
@@ -3750,23 +3703,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             }
         }
 
-        // Làm đúng lại câu từng sai -> tự xóa khỏi sổ câu sai
-        function markMistakeRight(q) {
-            if (!currentUser || !fbReady()) return;
-            const id = q._id || mistakeId(q.questionText);
-            const m = userMistakes.find(x => x._id === id);
-            if (!m) return;
-            // Hai câu có thể trùng nội dung câu hỏi nhưng khác đáp án: chỉ xóa khi đáp án đúng cũng khớp
-            const answerOf = x => stripTokens(optText((x.options || [])[x.correctAnswer])).trim();
-            if (answerOf(m) !== answerOf(q)) return;
-            if (m.pinned) {   // câu đã ghim: giữ lại, chỉ đếm số lần đúng lại
-                window.fb.setDoc(uref('mistakes', id), { rightCount: window.fb.increment(1) }, { merge: true }).catch(logW);
-                return;
-            }
-            window.fb.deleteDoc(uref('mistakes', id)).catch(e => toast('Không xóa được câu sai: ' + explainError(e), 'error'));
-            if (revealed()) toast('Đã làm đúng, câu này được xóa khỏi sổ câu sai.');
-        }
-
         // ----- Ghim câu muốn làm đi làm lại: nằm trong sổ câu sai, làm đúng cũng không bị xóa -----
         const mistakeOf = q => userMistakes.find(x => x._id === (q._id || mistakeId(q.questionText)));
         const isPinned = q => { const m = mistakeOf(q); return !!(m && m.pinned); };
@@ -3781,7 +3717,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         function setPinned(m, on) {
             if (!currentUser || !fbReady()) { toast('Chưa kết nối máy chủ nên chưa đánh dấu được.', 'error'); return false; }
             const fail = e => toast('Không lưu được đánh dấu: ' + explainError(e), 'error');
-            if (!on && wrongTimes(m) === 0) {   // chưa sai lần nào: bỏ ghim là bỏ khỏi sổ
+            if (!on) {   // bỏ đánh dấu là xóa luôn
                 userMistakes = userMistakes.filter(x => x._id !== m._id);
                 window.fb.deleteDoc(uref('mistakes', m._id)).catch(fail);
             } else {
@@ -3841,8 +3777,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 if (counted) return;
                 const isRight = userAnswers[i] === q.correctAnswer;
                 recordAnswer(isRight, q);
-                if (!isRight) saveMistake(q, optText(q.options[userAnswers[i]]));
-                else markMistakeRight(q);
             });
             if (changed) markDirty();
         }
@@ -4063,7 +3997,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             const result = {
                 mode: examMode, title: currentExam.title, total, answered, correct, score, durationSec,
                 startedAt: sessionStartAt || Date.now(), finishedAt: Date.now(),
-                subject: examMode === 'custom' ? 'Bài kiểm tra tự tạo' : 'Sổ tay câu sai', chapter: '', examId: ''
+                subject: examMode === 'custom' ? 'Bài kiểm tra tự tạo' : 'Luyện lại', chapter: '', examId: ''
             };
             let prevBest = null;
             if (examMode === 'exam' && currentExamRef) {
@@ -4184,22 +4118,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             // Vị trí các câu sai trong đề
             const wrongIdx = answeredIdx.filter(i => activeQuestions[i] && userAnswers[i] !== activeQuestions[i].correctAnswer).sort((x, y) => x - y);
             if (wrongIdx.length && wrongIdx.length <= 15) tips.push('Các câu sai trong đề: <b>' + wrongIdx.map(i => i + 1).join(', ') + '</b>. Xem lại giải thích của từng câu.');
-            // Câu bị sai lặp lại nhiều lần (đếm theo sổ câu sai)
-            const repeat = wrongIdx.map(i => {
-                const q = activeQuestions[i];
-                const m = userMistakes.find(x => x._id === (q._id || mistakeId(q.questionText)));
-                return { q, n: Math.max(1, m ? Number(m.wrongCount) || 1 : 1) };
-            }).filter(x => x.n >= 2).sort((x, y) => y.n - x.n);
-            if (repeat.length) {
-                const cut = t => { t = plainText(String(t || '')).replace(/\s+/g, ' '); return t.length > 90 ? t.slice(0, 90) + '…' : t; };
-                const heavy = repeat.filter(x => x.n >= 3);
-                const items = repeat.slice(0, 5).map(x => '<li>“' + esc(cut(x.q.questionText)) + '” <b class="' + (x.n >= 3 ? 'text-rose-600' : 'text-amber-600') + '">sai ' + x.n + ' lần</b></li>').join('');
-                tips.push((heavy.length
-                    ? '<b class="text-rose-600">Có ' + heavy.length + ' câu bạn đã sai từ 3 lần trở lên</b>, đây là lỗ hổng kiến thức cần học lại thật kỹ (đọc lại bài, ghi chú ý chính, rồi làm lại câu này):'
-                    : 'Có ' + repeat.length + ' câu bạn đã sai từ 2 lần, nên học lại để không mất điểm ở những câu này:')
-                    + '<ul class="list-disc pl-5 mt-1 space-y-0.5">' + items + '</ul>' + (repeat.length > 5 ? '<span class="opacity-70">… và ' + (repeat.length - 5) + ' câu khác, xem trong Sổ câu sai (số lần sai hiển thị ở mỗi câu).</span>' : ''));
-            }
-            if (wrong > 0) tips.push('Có ' + wrong + ' câu sai, đã được thêm vào sổ câu sai. Bấm "Làm lại câu sai" để luyện ngay khi còn nhớ.');
+            if (wrong > 0) tips.push('Có ' + wrong + ' câu sai. Bấm "Làm lại câu sai" để luyện ngay đến khi đúng hết.');
             if (blank > 0) tips.push('Còn ' + blank + ' câu bỏ trống, bị tính là sai. Hãy trả lời hết, câu chưa chắc thì đánh dấu "Phân vân" rồi quay lại.');
             const unsure = Object.keys(unsureQuestions).map(Number).filter(i => unsureQuestions[i] && activeQuestions[i]);
             if (unsure.length) {
@@ -4212,7 +4131,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 else if (per < 12 && r.score < 6) tips.push('Trung bình chỉ ' + Math.round(per) + ' giây mỗi câu mà điểm còn thấp. Đọc kỹ đề và các đáp án trước khi chọn.');
                 else if (per <= 60 && r.score >= 8) good.push('Tốc độ làm bài tốt (' + Math.round(per) + ' giây mỗi câu).');
             }
-            if (!tips.length) tips.push(r.score >= 9 ? 'Chưa thấy điểm cần sửa. Hãy thử bài khó hơn hoặc ôn sổ câu sai.' : 'Tiếp tục luyện thêm để giữ phong độ.');
+            if (!tips.length) tips.push(r.score >= 9 ? 'Chưa thấy điểm cần sửa. Hãy thử bài khó hơn hoặc làm bài tiếp theo.' : 'Tiếp tục luyện thêm để giữ phong độ.');
             const li = (arr, icon, cls) => arr.map(t => `<li class="flex gap-2"><span class="${cls}">${icon}</span><span>${t}</span></li>`).join('');
             return `<div class="text-left bg-slate-50 border border-slate-200 rounded-xl p-3 mt-3 text-xs text-slate-700 space-y-2">
                 <div class="font-bold text-slate-800"><i class="fa-solid fa-comment-dots text-[#5F8466] mr-1"></i>Nhận xét</div>
@@ -4248,7 +4167,8 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             card.classList.toggle('max-w-2xl', review);
             card.classList.toggle('max-w-md', !review);
             if (review) document.getElementById('result-body').insertAdjacentHTML('beforeend', wrongReviewHtml());
-            const wrongCount = r.answered - r.correct;
+            const wrongCount = r.total - r.correct;
+            if (examMode === 'mistakes' && !wrongCount) document.getElementById('result-body').insertAdjacentHTML('afterbegin', '<p class="text-base font-bold text-emerald-600 mb-2">Bạn đã làm đúng hết câu sai!</p>');
             const redo = document.getElementById('btn-redo-wrong');
             redo.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Làm lại câu sai (' + wrongCount + ')';
             redo.classList.toggle('hidden', wrongCount <= 0);
@@ -4261,10 +4181,11 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         }
         // Bài kế tiếp theo thứ tự hiển thị: hết chương thì sang chương sau, hết môn thì sang môn sau
         function nextExamAfter() {
-            if (examMode !== 'exam' || !currentExamRef) return null;
+            const ref = examMode === 'exam' ? currentExamRef : (examMode === 'mistakes' ? originRef : null);
+            if (!ref) return null;
             const flat = [];
             (appData.subjects || []).forEach(s => orderedChapters(s).forEach(c => orderedExams(c).forEach(e => flat.push({ s, c, e }))));
-            const i = flat.findIndex(x => x.e.id === currentExamRef.eId);
+            const i = flat.findIndex(x => x.e.id === ref.eId);
             return i >= 0 && i < flat.length - 1 ? flat[i + 1] : null;
         }
         function goNextExam() {
@@ -4290,13 +4211,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 if (revealed()) timerToggle();
                 else { examClock = true; timerToggle(); }
             } else if (currentExam) {
-                // Ôn câu sai: làm lại chỉ gồm những câu còn trong sổ
-                const left = currentExam.questions.filter(q => userMistakes.some(m => m._id === q._id));
-                if (!left.length) {
-                    toast('Bạn đã làm đúng hết các câu trong lượt ôn này.');
-                    return switchTab('mistakes');
-                }
-                currentExam.questions = left;
                 resetExamRuntime();
                 activeStart();
                 activeQuestions = buildActiveQuestions(currentExam.questions);
@@ -4531,6 +4445,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
 
         function updateMistakeBadge() {
             const badge = document.getElementById('badge-mistakes');
+            document.getElementById('nav-mistakes').classList.toggle('hidden', !userMistakes.length);
             if (examViewActive && !revealed()) return;
             if (userMistakes.length > 0) {
                 badge.innerText = userMistakes.length;
@@ -4573,14 +4488,9 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             const btnReview = document.getElementById('btn-review-mistakes');
             const btnDelAll = document.getElementById('btn-delete-all-mistakes');
             const btnExport = document.getElementById('btn-export-mistakes');
-            const pinnedCount = userMistakes.filter(m => m.pinned).length;
-            const btnPinned = document.getElementById('btn-review-pinned');
-            btnPinned.classList.toggle('hidden', !pinnedCount);
-            btnPinned.innerHTML = '<i class="fa-solid fa-star mr-2"></i> Làm câu đã đánh dấu (' + pinnedCount + ')';
-            if (!pinnedCount) onlyPinned = false;
             if (userMistakes.length === 0) {
                 mistakeGroups = [];
-                container.innerHTML = `<div class="bg-white p-8 rounded-2xl text-center text-slate-400">Chưa có câu sai nào cần ôn tập.</div>`;
+                container.innerHTML = `<div class="bg-white p-8 rounded-2xl text-center text-slate-400">Chưa có câu nào được đánh dấu.</div>`;
                 btnReview.classList.add('hidden');
                 btnDelAll.classList.add('hidden');
                 btnExport.classList.add('hidden');
@@ -4588,11 +4498,10 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             }
             btnReview.classList.remove('hidden');
             btnDelAll.classList.remove('hidden');
-            btnExport.classList.toggle('hidden', !isAdmin);
+            btnExport.classList.add('hidden');
 
-            mistakeGroups = buildMistakeGroups(onlyPinned);
+            mistakeGroups = buildMistakeGroups(false);
             let html = `<div class="flex flex-wrap gap-2">
-                ${pinnedCount ? `<button onclick="toggleOnlyPinned()" class="text-xs border px-3 py-1.5 rounded-lg font-medium transition ${onlyPinned ? 'bg-amber-100 border-amber-400 text-amber-800' : 'bg-white border-slate-200 text-slate-600'}"><i class="fa-solid fa-star mr-1"></i> ${onlyPinned ? 'Đang xem câu đã đánh dấu (bấm để xem tất cả)' : 'Chỉ xem câu đã đánh dấu'}</button>` : ''}
                 <button onclick="setAllMistakesCollapsed(true)" class="text-xs bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 px-3 py-1.5 rounded-lg font-medium transition"><i class="fa-solid fa-compress mr-1"></i> Thu gọn tất cả</button>
                 <button onclick="setAllMistakesCollapsed(false)" class="text-xs bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 px-3 py-1.5 rounded-lg font-medium transition"><i class="fa-solid fa-expand mr-1"></i> Mở rộng tất cả</button>
             </div>`;
@@ -4736,7 +4645,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             if (!currentExam || !examSubmitted) return;
             const loc = examMode === 'exam' && currentExamRef ? findExam(currentExamRef.sId, currentExamRef.cId, currentExamRef.eId) : null;
             const list = activeQuestions
-                .filter((q, i) => userAnswers[i] !== undefined && userAnswers[i] !== q.correctAnswer)
+                .filter((q, i) => userAnswers[i] !== q.correctAnswer)
                 .map(q => {
                     const src = JSON.parse(JSON.stringify(currentExam.questions[q._src]));
                     src._id = src._id || mistakeId(src.questionText);
@@ -4746,15 +4655,19 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             if (!list.length) return;
             closeResultModal();
             const title = 'Làm lại câu sai: ' + currentExam.title.replace(/^Làm lại câu sai: /, '');
+            const origin = currentExamRef || originRef;
             openReview(title, list);
+            originRef = origin;
         }
 
+        let originRef = null;   // đề gốc của vòng làm lại, để còn chuyển sang bài tiếp theo
         function openReview(title, list) {
             examMode = 'mistakes';
             currentExamRef = null;
+            originRef = null;
             currentExam = { title: title, questions: JSON.parse(JSON.stringify(list)) };
             document.getElementById('exam-title-header').innerText = currentExam.title;
-            document.getElementById('exam-badge-subject').innerText = "Sổ tay câu sai";
+            document.getElementById('exam-badge-subject').innerText = "Luyện lại";
             resetExamRuntime();
             activeQuestions = buildActiveQuestions(currentExam.questions);
             timerReset();
@@ -4846,7 +4759,6 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 ${card('fa-bullseye', 'text-emerald-600', acc + '%', 'Tỉ lệ đúng')}
                 ${card('fa-flag-checkered', 'text-slate-700', tAt.toLocaleString('vi-VN'), 'Lượt nộp bài')}
                 ${card('fa-fire', 'text-orange-500', dailyCache ? streak + ' ngày' : '…', 'Chuỗi ngày học')}
-                ${card('fa-triangle-exclamation', 'text-rose-500', userMistakes.filter(m => wrongTimes(m) > 0).length, 'Câu sai đang lưu')}
             </div>`;
 
             // Biểu đồ 14 ngày
@@ -4932,7 +4844,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
 
         async function resetMyProgress() {
             if (!currentUser) return;
-            if (!confirm('Xóa toàn bộ lịch sử làm bài, thống kê và tiến độ các đề của tài khoản này?\n(Sổ tay câu sai được giữ nguyên.)\n\nKhông thể hoàn tác.')) return;
+            if (!confirm('Xóa toàn bộ lịch sử làm bài, thống kê và tiến độ các đề của tài khoản này?\n(Các câu đã đánh dấu được giữ nguyên.)\n\nKhông thể hoàn tác.')) return;
             showBusy('Đang đặt lại tiến độ...');
             try {
                 for (const c of ['history', 'daily', 'progress']) await deleteCollection(c);
@@ -5328,7 +5240,7 @@ window.viewUserProgress = async function (uid) {
     const since = (() => { const d = new Date(); d.setDate(d.getDate() - 13); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
     const [pg, dl, ms, pl] = await Promise.all([
       getDocs(sub('progress')), getDocs(query(sub('daily'), where('date', '>=', since))),
-      getDocs(sub('mistakes')), getDocs(sub('plans'))
+      getDocs(query(sub('mistakes'), where('pinned', '==', true))), getDocs(sub('plans'))
     ]);
     const prog = {}; pg.docs.forEach(d => { prog[d.id] = d.data(); });
     const daily = {}; dl.docs.forEach(d => { daily[d.id] = d.data(); });
@@ -5340,7 +5252,7 @@ window.viewUserProgress = async function (uid) {
       ${tile('Tổng câu đã làm', tA, 'text-[#486A4F]')}
       ${tile('Tỉ lệ đúng', tA ? Math.round(tC / tA * 100) + '%' : '—', 'text-emerald-600')}
       ${tile('Số lần nộp bài', Number(u.totalAttempts) || 0)}
-      ${tile('Câu trong sổ câu sai', ms.size, 'text-amber-600')}
+      ${tile('Câu đã đánh dấu', ms.size, 'text-amber-600')}
     </div>
     <div class="text-xs text-slate-500">Hoạt động gần nhất: <b>${esc(last)}</b></div>`;
     if (plans.length) {
