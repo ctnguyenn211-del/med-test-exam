@@ -21,7 +21,7 @@
         import {
             initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
             doc, collection, query, where, orderBy, limit,
-            getDoc, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction, writeBatch, increment, serverTimestamp
+            getDoc, getDocFromCache, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction, writeBatch, increment, serverTimestamp
         } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import {
             getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
@@ -56,7 +56,7 @@
             window.fb = {
                 app, db, auth,
                 doc, collection, query, where, orderBy, limit,
-                getDoc, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction, writeBatch, increment, serverTimestamp,
+                getDoc, getDocFromCache, getDocs, setDoc, deleteDoc, onSnapshot, runTransaction, writeBatch, increment, serverTimestamp,
                 signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithRedirect,
                 GoogleAuthProvider, signOut, sendPasswordResetEmail, updateProfile
             };
@@ -1408,6 +1408,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         function startUserSync() {
             stopUserSync();
             Object.keys(syncedExamRevs).forEach(k => delete syncedExamRevs[k]);
+            try { Object.assign(syncedExamRevs, JSON.parse(localStorage.getItem(syncedRevsKey()) || '{}')); } catch (e) {}
             resetStudyCache();
             const { onSnapshot } = window.fb;
             const uid = currentUser.uid;
@@ -1559,8 +1560,17 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             const cached = examCache[ex.id];
             if (cached && cached.rev === (ex.rev || 0)) return cached.questions;
             if (!fbReady()) throw new Error('Chưa kết nối được máy chủ để tải đề.');
-            const { db, doc, getDoc } = window.fb;
-            const snap = await getDoc(doc(db, COL, EXAM_DOC_PREFIX + ex.id));
+            const { db, doc, getDoc, getDocFromCache } = window.fb;
+            const ref = doc(db, COL, EXAM_DOC_PREFIX + ex.id);
+            // Bản lưu trên máy còn đúng phiên bản thì dùng luôn, không tốn lượt đọc
+            let snap = null;
+            if (ex.rev) {
+                try {
+                    const local = await getDocFromCache(ref);
+                    if (local.exists() && local.data().updatedAt === ex.rev) snap = local;
+                } catch (e) {}
+            }
+            if (!snap) snap = await getDoc(ref);
             if (!snap.exists()) throw new Error('Không tìm thấy nội dung đề trên máy chủ.');
             const questions = snap.data().questions || [];
             examCache[ex.id] = { rev: ex.rev || 0, questions: questions };
@@ -3242,11 +3252,13 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             };
         }
 
+        const SESSION_SAVE_MS = 30000;
+        window.addEventListener('pagehide', () => saveSessionNow());
+
         function markDirty() {
             if (examMode !== 'exam' || examSubmitted) return;
             sessionDirty = true;
-            clearTimeout(saveSessionTimer);
-            saveSessionTimer = setTimeout(saveSessionNow, 1500);
+            if (!saveSessionTimer) saveSessionTimer = setTimeout(saveSessionNow, SESSION_SAVE_MS);
         }
 
         function saveSessionNow() {
@@ -3315,7 +3327,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             if (document.visibilityState === 'hidden') {
                 activeStop();
                 if (examViewActive && examMode === 'exam' && !examSubmitted && Object.keys(userAnswers).length) {
-                    sessionDirty = true;
+                    if (examClock) sessionDirty = true;   // đang tính giờ thi: luôn lưu thời gian còn lại
                     saveSessionNow();
                 }
             } else if (examViewActive) {
@@ -3334,6 +3346,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             activeSince = 0;
             sessionDirty = false;
             clearTimeout(saveSessionTimer);
+            saveSessionTimer = null;
             currentQuestionIndex = 0;
             userAnswers = {};
             answerState = {};
@@ -3674,6 +3687,8 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
         //  ĐỒNG BỘ CÂU HỎI ĐÃ SỬA -> SỔ CÂU SAI
         // =====================================================================
         const syncedExamRevs = {};
+        const syncedRevsKey = () => 'vmu_synced_revs_' + (currentUser ? currentUser.uid : '');
+        function saveSyncedRevs() { try { localStorage.setItem(syncedRevsKey(), JSON.stringify(syncedExamRevs)); } catch (e) {} }
         function answerKey(x) { return stripTokens(optText((x.options || [])[x.correctAnswer])).trim(); }
         function contentKey(x) {
             return JSON.stringify([x.questionText, answerKey(x), (x.options || []).map(optText).sort(), x.explanation || '']);
@@ -3730,8 +3745,8 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
                 const rev = (e.rev || 0) + '|' + s.name + '|' + c.chapterName;
                 if (!has || syncedExamRevs[e.id] === rev) continue;
                 syncedExamRevs[e.id] = rev;
-                try { await syncMistakesWithExam({ s, c, e }, await getExamQuestions(e)); }
-                catch (err) { delete syncedExamRevs[e.id]; logW(err); }
+                try { await syncMistakesWithExam({ s, c, e }, await getExamQuestions(e)); saveSyncedRevs(); }
+                catch (err) { delete syncedExamRevs[e.id]; saveSyncedRevs(); logW(err); }
             }
         }
 
@@ -4042,6 +4057,7 @@ header { margin: 0; width: 100%; max-width: none; border-radius: 0; background-i
             flushCounts();
             examSubmitted = true;
             clearTimeout(saveSessionTimer);
+            saveSessionTimer = null;
             sessionDirty = false;
 
             const result = {
